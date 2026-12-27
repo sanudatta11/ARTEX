@@ -1,0 +1,168 @@
+package artexcli
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+)
+
+type providerPreset struct {
+	Name        string
+	DisplayName string
+	Format      string
+	BaseURL     string
+	Model       string
+	KeyEnvs     []string
+	BaseURLEnv  string
+	ModelEnv    string
+}
+
+var builtinProviderPresets = []providerPreset{
+	{
+		Name:        "openuncensored",
+		DisplayName: "OpenUncensored",
+		Format:      "openai",
+		BaseURL:     "https://api.openuncensored.com/v1",
+		Model:       "deepseek-v4.1-flash-1214-uncensored",
+		KeyEnvs:     []string{"OPENUNCENSORED_API_KEY", "OU_API_KEY"},
+		BaseURLEnv:  "OPENUNCENSORED_BASE_URL",
+		ModelEnv:    "OPENUNCENSORED_MODEL",
+	},
+	{
+		Name:        "aimlapi",
+		DisplayName: "AI/ML API",
+		Format:      "openai",
+		BaseURL:     "https://api.aimlapi.com/v1",
+		Model:       "aimlapi/deepseek-v4.1-flash-1214-uncensored",
+		KeyEnvs:     []string{"AIMLAPI_API_KEY", "AIMLAPI_KEY"},
+		BaseURLEnv:  "AIMLAPI_BASE_URL",
+		ModelEnv:    "AIMLAPI_MODEL",
+	},
+}
+
+func lookupProviderPreset(name string) (providerPreset, bool) {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "openuncensored", "ou":
+		return builtinProviderPresets[0], true
+	case "aimlapi", "aiml", "ai-ml-api":
+		return builtinProviderPresets[1], true
+	default:
+		return providerPreset{}, false
+	}
+}
+
+func parseProviderList(raw string) []string {
+	var out []string
+	seen := make(map[string]bool)
+	for part := range strings.SplitSeq(raw, ",") {
+		name := strings.TrimSpace(part)
+		if name == "" {
+			continue
+		}
+		key := strings.ToLower(name)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, name)
+	}
+	return out
+}
+
+func firstEnv(names ...string) string {
+	for _, name := range names {
+		if v := strings.TrimSpace(os.Getenv(name)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// resolveProviderProfiles ensures each requested provider/profile name maps to
+// a saved ARTEX LLM profile ID. Built-in presets (openuncensored/ou, aimlapi/aiml)
+// are auto-created from environment variables when missing; unknown names match
+// existing server profiles by name (case-insensitive).
+func resolveProviderProfiles(ctx context.Context, client *apiClient, providers []string, modelOverride string) ([]int64, error) {
+	existing, err := client.listLLMProfiles(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list LLM profiles: %w", err)
+	}
+	byName := make(map[string]llmProfileDTO, len(existing))
+	for _, p := range existing {
+		byName[strings.ToLower(strings.TrimSpace(p.Name))] = p
+	}
+
+	ids := make([]int64, 0, len(providers))
+	for _, rawName := range providers {
+		preset, isPreset := lookupProviderPreset(rawName)
+		lookupName := strings.ToLower(strings.TrimSpace(rawName))
+		if isPreset {
+			lookupName = preset.Name
+		}
+
+		if p, ok := byName[lookupName]; ok {
+			if modelOverride != "" && !strings.EqualFold(strings.TrimSpace(p.Model), modelOverride) {
+				if !isPreset {
+					return nil, fmt.Errorf("profile %q uses model %q (cannot override with --model %q without a built-in preset)", p.Name, p.Model, modelOverride)
+				}
+				// Re-save preset profile with the requested model only when an API key is available.
+				key := firstEnv(preset.KeyEnvs...)
+				if key == "" {
+					return nil, fmt.Errorf("profile %q uses model %q; set %s to update it to %q", p.Name, p.Model, strings.Join(preset.KeyEnvs, " or "), modelOverride)
+				}
+				baseURL := firstEnv(preset.BaseURLEnv)
+				if baseURL == "" {
+					baseURL = preset.BaseURL
+				}
+				saved, err := client.saveLLMProfile(ctx, saveLLMProfileRequest{
+					ID:      p.ID,
+					Name:    preset.Name,
+					Format:  preset.Format,
+					BaseURL: baseURL,
+					Model:   modelOverride,
+					APIKey:  key,
+				})
+				if err != nil {
+					return nil, fmt.Errorf("update %s LLM profile: %w", preset.DisplayName, err)
+				}
+				ids = append(ids, saved.ID)
+				continue
+			}
+			ids = append(ids, p.ID)
+			continue
+		}
+
+		if !isPreset {
+			return nil, fmt.Errorf("LLM provider/profile %q not found (built-in presets: openuncensored, aimlapi)", rawName)
+		}
+		key := firstEnv(preset.KeyEnvs...)
+		if key == "" {
+			return nil, fmt.Errorf("%s profile not found on server; export %s to create it automatically", preset.DisplayName, strings.Join(preset.KeyEnvs, " or "))
+		}
+		baseURL := firstEnv(preset.BaseURLEnv)
+		if baseURL == "" {
+			baseURL = preset.BaseURL
+		}
+		model := strings.TrimSpace(modelOverride)
+		if model == "" {
+			model = firstEnv(preset.ModelEnv)
+		}
+		if model == "" {
+			model = preset.Model
+		}
+		saved, err := client.saveLLMProfile(ctx, saveLLMProfileRequest{
+			Name:    preset.Name,
+			Format:  preset.Format,
+			BaseURL: baseURL,
+			Model:   model,
+			APIKey:  key,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("create %s LLM profile: %w", preset.DisplayName, err)
+		}
+		byName[preset.Name] = saved
+		ids = append(ids, saved.ID)
+	}
+	return ids, nil
+}

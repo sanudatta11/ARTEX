@@ -17,6 +17,25 @@ type createTaskRequest struct {
 	CoverageProfile     string   `json:"coverage_profile,omitempty"`
 	CoverageRiskClasses []string `json:"coverage_risk_classes,omitempty"`
 	TimeoutSeconds      int      `json:"timeout_seconds,omitempty"`
+	LLMProfileIDs       []int64  `json:"llm_profile_ids,omitempty"`
+	LLMRotate           bool     `json:"llm_rotate,omitempty"`
+}
+
+type llmProfileDTO struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	Format  string `json:"format"`
+	BaseURL string `json:"base_url,omitempty"`
+	Model   string `json:"model"`
+}
+
+type saveLLMProfileRequest struct {
+	ID      int64  `json:"id,omitempty"`
+	Name    string `json:"name"`
+	Format  string `json:"format"`
+	BaseURL string `json:"base_url,omitempty"`
+	Model   string `json:"model"`
+	APIKey  string `json:"api_key"`
 }
 
 type findingCounts struct {
@@ -219,4 +238,25 @@ func (c *apiClient) getFindingsSARIF(ctx context.Context, id string) ([]byte, er
 		return nil, fmt.Errorf("invalid task id %q", id)
 	}
 	return c.doRaw(ctx, http.MethodGet, "/api/exploration/findings/export?format=sarif&scope=filtered&task_id="+url.QueryEscape(id), nil)
+}
+
+func (c *apiClient) listLLMProfiles(ctx context.Context) ([]llmProfileDTO, error) {
+	var resp struct {
+		Profiles []llmProfileDTO `json:"profiles"`
+	}
+	if _, err := c.doJSON(ctx, http.MethodGet, "/api/llm/profiles", nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Profiles, nil
+}
+
+func (c *apiClient) saveLLMProfile(ctx context.Context, req saveLLMProfileRequest) (llmProfileDTO, error) {
+	var out llmProfileDTO
+	if _, err := c.doJSON(ctx, http.MethodPost, "/api/llm/profiles", req, &out); err != nil {
+		return llmProfileDTO{}, err
+	}
+	if out.ID <= 0 {
+		return llmProfileDTO{}, fmt.Errorf("ARTEX save-profile response has no valid profile id")
+	}
+	return out, nil
 }

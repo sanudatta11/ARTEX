@@ -44,6 +44,9 @@ type runConfig struct {
 	dryRun      bool
 	failOn      string
 	sarifOut    string
+	providers   []string
+	model       string
+	rotate      bool
 	serverURL   string
 	token       string
 	username    string
@@ -86,6 +89,18 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		if _, err := client.login(ctx, cfg.username, cfg.password); err != nil {
 			fmt.Fprintf(stderr, "artex run: login failed: %v\n", err)
 			return 1
+		}
+	}
+
+	if len(cfg.providers) > 0 {
+		profileIDs, err := resolveProviderProfiles(ctx, client, cfg.providers, cfg.model)
+		if err != nil {
+			fmt.Fprintf(stderr, "artex run: %v\n", err)
+			return 1
+		}
+		cfg.request.LLMProfileIDs = profileIDs
+		if cfg.rotate || len(profileIDs) > 1 {
+			cfg.request.LLMRotate = true
 		}
 	}
 
@@ -187,6 +202,9 @@ func parseRunConfig(args []string, stderr io.Writer) (*runConfig, error) {
 		jsonOut       = fs.Bool("json", false, "print JSON output")
 		failOn        = fs.String("fail-on", "", "exit 3 if any non-dismissed finding meets or exceeds severity (critical|high|medium|low; implies --wait)")
 		sarifOut      = fs.String("sarif-out", "", "write task-scoped SARIF v2.1.0 report to this file after waiting (implies --wait)")
+		providerFlag  = fs.String("provider", "", "LLM provider preset(s) or saved profile name(s), comma-separated (openuncensored|ou, aimlapi|aiml)")
+		modelFlag     = fs.String("model", "", "optional model override when using a single --provider")
+		rotateFlag    = fs.Bool("rotate", false, "enable multi-LLM worker rotation (auto-enabled when multiple --provider values are given)")
 		dryRun        = fs.Bool("dry-run", false, "print the task creation payload without contacting the server")
 		serverURLFlag = fs.String("url", "", "ARTEX server URL (default http://127.0.0.1:8787 or ARTEX_URL)")
 		tokenFlag     = fs.String("token", "", "ARTEX bearer token (prefer ARTEX_TOKEN; a flag is visible in the process list)")
@@ -212,6 +230,9 @@ func parseRunConfig(args []string, stderr io.Writer) (*runConfig, error) {
 		fmt.Fprintln(out)
 		fmt.Fprintln(out, "Examples:")
 		fmt.Fprintln(out, "  artex run example.com --wait")
+		fmt.Fprintln(out, "  artex run example.com --provider openuncensored --wait")
+		fmt.Fprintln(out, "  artex run example.com --provider aimlapi --wait")
+		fmt.Fprintln(out, "  artex run example.com --provider openuncensored,aimlapi --wait")
 		fmt.Fprintln(out, "  artex run https://app.example.com --aim \"Find IDOR in billing endpoints\" --wait --report")
 	}
 
@@ -271,6 +292,14 @@ func parseRunConfig(args []string, stderr io.Writer) (*runConfig, error) {
 		return nil, fmt.Errorf("invalid --fail-on %q (valid: critical, high, medium, low)", *failOn)
 	}
 	sarifOutValue := strings.TrimSpace(*sarifOut)
+	providers := parseProviderList(*providerFlag)
+	modelValue := strings.TrimSpace(*modelFlag)
+	if modelValue != "" && len(providers) == 0 {
+		return nil, errors.New("--model requires --provider (e.g. --provider aimlapi --model aimlapi/deepseek-v4.1-flash-1214-uncensored)")
+	}
+	if modelValue != "" && len(providers) > 1 {
+		return nil, errors.New("--model can only be used with a single --provider")
+	}
 	descriptionValue := strings.TrimSpace(*description)
 	if descriptionValue == "" {
 		descriptionValue = "ARTEX CLI run against " + targetURL
@@ -325,6 +354,9 @@ func parseRunConfig(args []string, stderr io.Writer) (*runConfig, error) {
 		dryRun:      *dryRun,
 		failOn:      failOnValue,
 		sarifOut:    sarifOutValue,
+		providers:   providers,
+		model:       modelValue,
+		rotate:      *rotateFlag,
 		serverURL:   serverURL,
 		token:       envOr(*tokenFlag, "ARTEX_TOKEN"),
 		username:    username,
