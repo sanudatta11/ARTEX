@@ -21,8 +21,36 @@ type createTaskRequest struct {
 	LLMRotate           bool     `json:"llm_rotate,omitempty"`
 }
 
+type flexID int64
+
+func (id *flexID) UnmarshalJSON(data []byte) error {
+	s := string(data)
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		var str string
+		if err := json.Unmarshal(data, &str); err != nil {
+			return err
+		}
+		if str == "" {
+			*id = 0
+			return nil
+		}
+		n, err := strconv.ParseInt(str, 10, 64)
+		if err != nil {
+			return err
+		}
+		*id = flexID(n)
+		return nil
+	}
+	var n int64
+	if err := json.Unmarshal(data, &n); err != nil {
+		return err
+	}
+	*id = flexID(n)
+	return nil
+}
+
 type llmProfileDTO struct {
-	ID             int64  `json:"id"`
+	ID             flexID `json:"id"`
 	Name           string `json:"name"`
 	Format         string `json:"format"`
 	BaseURL        string `json:"base_url,omitempty"`

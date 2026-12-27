@@ -152,7 +152,7 @@ func resolveProviderProfiles(ctx context.Context, client *apiClient, providers [
 					if needModelUpdate {
 						return nil, fmt.Errorf("profile %q uses model %q; set %s to update it to %q", p.Name, p.Model, strings.Join(preset.KeyEnvs, " or "), modelOverride)
 					}
-					ids = append(ids, p.ID)
+					ids = append(ids, int64(p.ID))
 					continue
 				}
 				baseURL := firstEnv(preset.BaseURLEnv)
@@ -164,7 +164,7 @@ func resolveProviderProfiles(ctx context.Context, client *apiClient, providers [
 					model = modelOverride
 				}
 				saved, err := client.saveLLMProfile(ctx, saveLLMProfileRequest{
-					ID:             p.ID,
+					ID:             int64(p.ID),
 					Name:           preset.Name,
 					Format:         preset.Format,
 					BaseURL:        baseURL,
@@ -175,10 +175,10 @@ func resolveProviderProfiles(ctx context.Context, client *apiClient, providers [
 				if err != nil {
 					return nil, fmt.Errorf("update %s LLM profile: %w", preset.DisplayName, err)
 				}
-				ids = append(ids, saved.ID)
+				ids = append(ids, int64(saved.ID))
 				continue
 			}
-			ids = append(ids, p.ID)
+			ids = append(ids, int64(p.ID))
 			continue
 		}
 
@@ -212,7 +212,7 @@ func resolveProviderProfiles(ctx context.Context, client *apiClient, providers [
 			return nil, fmt.Errorf("create %s LLM profile: %w", preset.DisplayName, err)
 		}
 		byName[preset.Name] = saved
-		ids = append(ids, saved.ID)
+		ids = append(ids, int64(saved.ID))
 	}
 	return ids, nil
 }

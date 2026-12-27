@@ -29,7 +29,7 @@ func TestRunProviderPresetsCreateAndRotate(t *testing.T) {
 			savedProfiles = append(savedProfiles, req)
 			nextID++
 			writeJSONResponse(w, http.StatusOK, llmProfileDTO{
-				ID:      nextID,
+				ID:      flexID(nextID),
 				Name:    req.Name,
 				Format:  req.Format,
 				BaseURL: req.BaseURL,
@@ -138,7 +138,7 @@ func TestRunOpenAIResponsesAndGeminiPresets(t *testing.T) {
 			savedProfiles = append(savedProfiles, req)
 			nextID++
 			writeJSONResponse(w, http.StatusOK, llmProfileDTO{
-				ID:      nextID,
+				ID:      flexID(nextID),
 				Name:    req.Name,
 				Format:  req.Format,
 				BaseURL: req.BaseURL,
@@ -184,8 +184,8 @@ func TestRunOpenAIPresetSetsMaxCompletionTokens(t *testing.T) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/llm/profiles":
 			writeJSONResponse(w, http.StatusOK, map[string]any{
-				"profiles": []llmProfileDTO{
-					{ID: 3, Name: "openai", Format: "openai", BaseURL: "https://api.openai.com/v1", Model: "gpt-6.2-sol", MaxTokensField: ""},
+				"profiles": []map[string]any{
+					{"id": "3", "name": "openai", "format": "openai", "base_url": "https://api.openai.com/v1", "model": "gpt-6.2-sol", "max_tokens_field": ""},
 				},
 			})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/llm/profiles":
