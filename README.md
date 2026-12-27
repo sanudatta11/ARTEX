@@ -94,6 +94,9 @@ a task on a running ARTEX server; there is no separate client binary. Build it w
 export ARTEX_URL=http://127.0.0.1:8787
 export ARTEX_TOKEN=<your operator JWT>          # or ARTEX_PASSWORD=... for password login
 
+# Interactive guided wizard (auto-starts in a terminal when no target is given)
+./artex run -i
+
 # Full coverage of all open areas, possibilities, and attack vectors (no AIM)
 ./artex run example.com --wait
 

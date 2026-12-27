@@ -47,6 +47,7 @@ type runConfig struct {
 	providers   []string
 	model       string
 	rotate      bool
+	interactive bool
 	serverURL   string
 	token       string
 	username    string
@@ -64,6 +65,22 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintf(stderr, "artex run: %v\n", err)
 		return 2
+	}
+	if cfg.interactive || cfg.targetURL == "" {
+		if !isInteractiveTerminal(os.Stdin) && cfg.targetURL == "" {
+			fmt.Fprintln(stderr, "artex run: target is required (a domain, IP address, or http(s) URL); run 'artex run --help' for usage")
+			return 2
+		}
+		prompted, err := runInteractivePrompt(os.Stdin, stderr, cfg)
+		if err != nil {
+			if errors.Is(err, errInteractiveCanceled) {
+				fmt.Fprintln(stderr, "artex run: canceled")
+				return 0
+			}
+			fmt.Fprintf(stderr, "artex run: %v\n", err)
+			return 2
+		}
+		cfg = prompted
 	}
 	if cfg.dryRun {
 		if err := writeJSON(stdout, cfg.request); err != nil {
@@ -205,6 +222,8 @@ func parseRunConfig(args []string, stderr io.Writer) (*runConfig, error) {
 		providerFlag  = fs.String("provider", "", "LLM provider preset(s) or saved profile name(s), comma-separated (openuncensored|ou, aimlapi|aiml, openai, openai-responses, gemini)")
 		modelFlag     = fs.String("model", "", "optional model override when using a single --provider")
 		rotateFlag    = fs.Bool("rotate", false, "enable multi-LLM worker rotation (auto-enabled when multiple --provider values are given)")
+		interactive   = fs.Bool("interactive", false, "prompt interactively for target, goal, provider, and output options")
+		interactiveS  = fs.Bool("i", false, "shorthand for --interactive")
 		dryRun        = fs.Bool("dry-run", false, "print the task creation payload without contacting the server")
 		serverURLFlag = fs.String("url", "", "ARTEX server URL (default http://127.0.0.1:8787 or ARTEX_URL)")
 		tokenFlag     = fs.String("token", "", "ARTEX bearer token (prefer ARTEX_TOKEN; a flag is visible in the process list)")
@@ -229,6 +248,7 @@ func parseRunConfig(args []string, stderr io.Writer) (*runConfig, error) {
 		fmt.Fprintln(out, "  ARTEX_PASSWORD   login password")
 		fmt.Fprintln(out)
 		fmt.Fprintln(out, "Examples:")
+		fmt.Fprintln(out, "  artex run -i")
 		fmt.Fprintln(out, "  artex run example.com --wait")
 		fmt.Fprintln(out, "  artex run example.com --provider openuncensored --wait")
 		fmt.Fprintln(out, "  artex run example.com --provider aimlapi --wait")
@@ -240,15 +260,19 @@ func parseRunConfig(args []string, stderr io.Writer) (*runConfig, error) {
 	if err != nil {
 		return nil, err
 	}
+	var targetURL string
 	if len(positional) == 0 {
-		return nil, errors.New("target is required (a domain, IP address, or http(s) URL); run 'artex run --help' for usage")
-	}
-	if len(positional) > 1 {
-		return nil, fmt.Errorf("expected one target, got %d arguments; quote targets that contain spaces (they are rejected)", len(positional))
-	}
-	targetURL, err := normalizeTarget(positional[0])
-	if err != nil {
-		return nil, err
+		if !*interactive && !*interactiveS && !isInteractiveTerminal(os.Stdin) {
+			return nil, errors.New("target is required (a domain, IP address, or http(s) URL); run 'artex run --help' for usage")
+		}
+	} else {
+		if len(positional) > 1 {
+			return nil, fmt.Errorf("expected one target, got %d arguments; quote targets that contain spaces (they are rejected)", len(positional))
+		}
+		targetURL, err = normalizeTarget(positional[0])
+		if err != nil {
+			return nil, err
+		}
 	}
 	aimValue := strings.TrimSpace(*aim)
 
@@ -357,6 +381,7 @@ func parseRunConfig(args []string, stderr io.Writer) (*runConfig, error) {
 		providers:   providers,
 		model:       modelValue,
 		rotate:      *rotateFlag,
+		interactive: *interactive || *interactiveS,
 		serverURL:   serverURL,
 		token:       envOr(*tokenFlag, "ARTEX_TOKEN"),
 		username:    username,
