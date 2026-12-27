@@ -41,6 +41,7 @@ type runConfig struct {
 	report      bool
 	json        bool
 	dryRun      bool
+	failOn      string
 	serverURL   string
 	token       string
 	username    string
@@ -146,10 +147,14 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	} else {
 		printSummary(stdout, summary)
 	}
-	if final.Status == "done" {
-		return 0
+	if final.Status != "done" {
+		return 1
 	}
-	return 1
+	if cfg.failOn != "" && findingsMeetSeverity(summary.Findings, cfg.failOn) {
+		fmt.Fprintf(stderr, "artex run: policy gate failed: finding meets or exceeds --fail-on %s\n", cfg.failOn)
+		return 3
+	}
+	return 0
 }
 
 func parseRunConfig(args []string, stderr io.Writer) (*runConfig, error) {
@@ -167,6 +172,7 @@ func parseRunConfig(args []string, stderr io.Writer) (*runConfig, error) {
 		poll          = fs.Duration("poll", defaultPoll, "how often to poll task status with --wait")
 		report        = fs.Bool("report", false, "print the Markdown report after waiting (implies --wait)")
 		jsonOut       = fs.Bool("json", false, "print JSON output")
+		failOn        = fs.String("fail-on", "", "exit 3 if any non-dismissed finding meets or exceeds severity (critical|high|medium|low; implies --wait)")
 		dryRun        = fs.Bool("dry-run", false, "print the task creation payload without contacting the server")
 		serverURLFlag = fs.String("url", "", "ARTEX server URL (default http://127.0.0.1:8787 or ARTEX_URL)")
 		tokenFlag     = fs.String("token", "", "ARTEX bearer token (prefer ARTEX_TOKEN; a flag is visible in the process list)")
@@ -246,6 +252,10 @@ func parseRunConfig(args []string, stderr io.Writer) (*runConfig, error) {
 	if *waitTimeout < 0 {
 		return nil, errors.New("--wait-timeout must be zero or positive")
 	}
+	failOnValue := strings.ToLower(strings.TrimSpace(*failOn))
+	if failOnValue != "" && severityThresholdRank(failOnValue) < 0 {
+		return nil, fmt.Errorf("invalid --fail-on %q (valid: critical, high, medium, low)", *failOn)
+	}
 	descriptionValue := strings.TrimSpace(*description)
 	if descriptionValue == "" {
 		descriptionValue = "ARTEX CLI run against " + targetURL
@@ -292,12 +302,13 @@ func parseRunConfig(args []string, stderr io.Writer) (*runConfig, error) {
 		name:        req.Name,
 		description: descriptionValue,
 		timeout:     *timeout,
-		wait:        *wait || *report,
+		wait:        *wait || *report || failOnValue != "",
 		waitTimeout: *waitTimeout,
 		poll:        *poll,
 		report:      *report,
 		json:        *jsonOut,
 		dryRun:      *dryRun,
+		failOn:      failOnValue,
 		serverURL:   serverURL,
 		token:       envOr(*tokenFlag, "ARTEX_TOKEN"),
 		username:    username,
@@ -540,6 +551,40 @@ func printSummary(w io.Writer, s *runSummary) {
 			fmt.Fprintln(w)
 		}
 	}
+}
+
+func severityThresholdRank(s string) int {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "critical":
+		return 0
+	case "high":
+		return 1
+	case "medium":
+		return 2
+	case "low":
+		return 3
+	default:
+		return -1
+	}
+}
+
+// findingsMeetSeverity reports whether any non-dismissed finding meets or
+// exceeds threshold (where critical is highest and low is lowest).
+func findingsMeetSeverity(findings []findingDTO, threshold string) bool {
+	maxRank := severityThresholdRank(threshold)
+	if maxRank < 0 {
+		return false
+	}
+	for _, f := range findings {
+		if db.FindingStatusInvalidatesGoal(f.Status) {
+			continue
+		}
+		rank := severityThresholdRank(f.Severity)
+		if rank >= 0 && rank <= maxRank {
+			return true
+		}
+	}
+	return false
 }
 
 func writeJSON(w io.Writer, v any) error {

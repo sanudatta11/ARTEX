@@ -128,7 +128,8 @@ UI `:3000`, configuring OpenUncensored (`https://api.openuncensored.com/v1`, mod
 - **With `--aim`:** defaults to goal mode and carries that objective for the target.
 - **Following a run:** `--wait` polls until the task is done/failed/timed out, printing
   progress to stderr and a summary to stdout; `--report` adds the Markdown report;
-  `--json` emits machine-readable output; `--dry-run` prints the creation payload without
+  `--json` emits machine-readable output; `--fail-on high` exits `3` for CI gates when a
+  non-dismissed finding meets or exceeds the threshold; `--dry-run` prints the creation payload without
   contacting the server.
 - **Credentials:** prefer `ARTEX_TOKEN` or `ARTEX_PASSWORD` (with optional `ARTEX_USERNAME`,
   default `ARTEX`) over `--token`/`--password`, so secrets do not appear in process

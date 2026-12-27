@@ -620,6 +620,64 @@ func TestRunWaitRetriesTransientPollError(t *testing.T) {
 	}
 }
 
+func TestRunFailOnThresholdAndInvalidValue(t *testing.T) {
+	clearARTEXEnv(t)
+	code, _, stderr := runCLI(t, "example.com", "--fail-on", "extreme", "--dry-run")
+	if code != 2 {
+		t.Fatalf("invalid --fail-on exit code = %d, want 2; stderr=%s", code, stderr)
+	}
+	if !strings.Contains(stderr, "--fail-on") {
+		t.Errorf("stderr missing --fail-on message: %s", stderr)
+	}
+
+	makeServer := func(findings []findingDTO) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == http.MethodPost && r.URL.Path == "/api/tasks":
+				writeJSONResponse(w, http.StatusCreated, map[string]any{"id": "21", "status": "created"})
+			case r.Method == http.MethodGet && r.URL.Path == "/api/tasks/21":
+				writeJSONResponse(w, http.StatusOK, map[string]any{"id": "21", "status": "done"})
+			case r.Method == http.MethodGet && r.URL.Path == "/api/exploration/findings":
+				writeJSONResponse(w, http.StatusOK, findings)
+			case r.Method == http.MethodGet && r.URL.Path == "/api/tasks/21/coverage/frontier":
+				writeJSONResponse(w, http.StatusOK, map[string]any{"counts_by_state": map[string]int{}, "top_uncovered": []any{}})
+			case r.Method == http.MethodGet && r.URL.Path == "/api/tasks/21/outcome":
+				writeJSONResponse(w, http.StatusOK, map[string]any{"task_id": 21, "status": "done"})
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+	}
+
+	// Dismissed high finding + active low finding should pass --fail-on high.
+	passSrv := makeServer([]findingDTO{
+		{ID: "1", Name: "FP high", Severity: "high", Status: "false_positive"},
+		{ID: "2", Name: "Dup critical", Severity: "critical", Status: "duplicate"},
+		{ID: "3", Name: "Open low", Severity: "low", Status: "confirmed"},
+	})
+	defer passSrv.Close()
+	code, _, stderr = runCLI(t, "example.com", "--url", passSrv.URL, "--token", "tok", "--fail-on", "high", "--poll", "1ms")
+	if code != 0 {
+		t.Fatalf("pass --fail-on high exit code = %d, want 0; stderr=%s", code, stderr)
+	}
+
+	// Confirmed critical finding should fail --fail-on high with exit code 3.
+	failSrv := makeServer([]findingDTO{
+		{ID: "4", Name: "Real crit", Severity: "critical", Status: "confirmed"},
+	})
+	defer failSrv.Close()
+	code, stdout, stderr := runCLI(t, "example.com", "--url", failSrv.URL, "--token", "tok", "--fail-on", "high", "--poll", "1ms")
+	if code != 3 {
+		t.Fatalf("fail --fail-on high exit code = %d, want 3; stderr=%s", code, stderr)
+	}
+	if !strings.Contains(stdout, "Real crit") {
+		t.Errorf("stdout should still include summary before failing gate:\n%s", stdout)
+	}
+	if !strings.Contains(stderr, "policy gate failed") {
+		t.Errorf("stderr missing policy gate message: %s", stderr)
+	}
+}
+
 func reflectEqualStrings(a, b []string) bool {
 	if len(a) != len(b) {
 		return false

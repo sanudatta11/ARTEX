@@ -48,6 +48,7 @@ selects a coverage profile; it is only valid in coverage mode. `broad` is the de
 | `--poll <duration>` | Poll interval with `--wait` (default `5s`). |
 | `--report` | Fetch and print the Markdown report after waiting (implies `--wait`). |
 | `--json` | Print machine-readable JSON. Without `--wait`, this is the created task; with `--wait`, it is the task summary with findings, frontier, outcome, and report. |
+| `--fail-on <severity>` | Exit `3` if any non-dismissed finding meets or exceeds `critical`, `high`, `medium`, or `low` (ignores `false_positive`, `duplicate`, and `ignored`; implies `--wait`). |
 | `--dry-run` | Print the task creation JSON payload without contacting the server. |
 | `--url <url>` | ARTEX server URL (default `http://127.0.0.1:8787` or `ARTEX_URL`). |
 | `--token <jwt>` | Bearer token (prefer `ARTEX_TOKEN`; a flag is visible in the process list). |
@@ -130,6 +131,7 @@ from the environment or selected `.env` lines (exported values win). Other Make 
 | `0` | Task created (or finished with `done` when `--wait` is set). |
 | `1` | Request, authentication, or wait error; a waited task ended `failed`/`timeout`; or `--wait-timeout` elapsed. |
 | `2` | Invalid arguments or target. |
+| `3` | Task finished with `done`, but a non-dismissed finding met or exceeded `--fail-on`. |
 | `130` | Interrupted while waiting (the task keeps running on the server). |
 
 The CLI does not bypass server security boundaries: task scope, target gate,
