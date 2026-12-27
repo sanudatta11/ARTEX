@@ -1,4 +1,4 @@
-.PHONY: help pg-up up up-openuncensored down status build test cli attack
+.PHONY: help pg-up up up-openuncensored up-aimlapi down status build test cli attack
 
 PG_SERVICE ?= postgresql@16
 PG_BIN     ?= /opt/homebrew/opt/$(PG_SERVICE)/bin
@@ -22,12 +22,19 @@ ENV_HELPER     := scripts/make-env.sh
 OPENUNCENSORED_BASE_URL ?= https://api.openuncensored.com/v1
 OPENUNCENSORED_MODEL    ?= deepseek-v4.1-flash-1214-uncensored
 
+# AI/ML API (OpenAI-compatible) defaults for `make up-aimlapi`.
+AIMLAPI_BASE_URL ?= https://api.aimlapi.com/v1
+AIMLAPI_MODEL    ?= aimlapi/deepseek-v4.1-flash-1214-uncensored
+
 help:
 	@echo "ARTEX local dev commands:"
 	@echo "  make up                          Start PostgreSQL 16 + ARTEX dev stack (backend :8787, proxy :8788, UI :3000)"
 	@echo "  make up-openuncensored           Start the stack with OpenUncensored (needs OPENUNCENSORED_API_KEY or OU_API_KEY)"
 	@echo "                                   optional: OPENUNCENSORED_MODEL=... OPENUNCENSORED_BASE_URL=..."
+	@echo "  make up-aimlapi                  Start the stack with AI/ML API (needs AIMLAPI_API_KEY or AIMLAPI_KEY)"
+	@echo "                                   optional: AIMLAPI_MODEL=... AIMLAPI_BASE_URL=..."
 	@echo "  make attack TARGET=example.com   Run a complete attack (wait, findings, frontier, outcome, report)"
+	@echo "                                  HTTP error bodies are hidden. Protect report output."
 	@echo "                                   optional: AIM=\"...\" WAIT=0 REPORT=0 CLI_ARGS=\"--json\" ARTEX_PASSWORD=..."
 	@echo "  make down                        Stop ARTEX dev stack and PostgreSQL 16"
 	@echo "  make status                      Check PostgreSQL, backend, proxy, and UI ports"
@@ -67,6 +74,27 @@ up-openuncensored: pg-up
 	export ARTEX_LLM_MODEL="$$model"; \
 	export ARTEX_ALLOW_UNISOLATED=1; \
 	echo "[artex] OpenUncensored LLM: provider=openai base=$$ARTEX_LLM_BASE_URL model=$$ARTEX_LLM_MODEL (key configured)"; \
+	echo "[artex] Starting backend (:8787), proxy (:8788), frontend (http://localhost:3000)..."; \
+	bash dev.sh
+
+up-aimlapi: pg-up
+	@set -eu; \
+	export ARTEX_ENV_FILE="$(ARTEX_ENV_FILE)"; \
+	. $(ENV_HELPER); \
+	artex_load_dotenv_keys AIMLAPI_API_KEY AIMLAPI_KEY AIMLAPI_MODEL AIMLAPI_BASE_URL ARTEX_LLM_MODEL; \
+	key="$${AIMLAPI_API_KEY:-$${AIMLAPI_KEY:-}}"; \
+	if [ -z "$$key" ]; then \
+		echo "error: AI/ML API key is required. Export AIMLAPI_API_KEY (or AIMLAPI_KEY), or add it to $(ARTEX_ENV_FILE)." >&2; \
+		exit 2; \
+	fi; \
+	base="$${AIMLAPI_BASE_URL:-$(AIMLAPI_BASE_URL)}"; \
+	model="$${ARTEX_LLM_MODEL:-$${AIMLAPI_MODEL:-$(AIMLAPI_MODEL)}}"; \
+	export OPENAI_API_KEY="$$key"; \
+	export ARTEX_LLM_PROVIDER=openai; \
+	export ARTEX_LLM_BASE_URL="$$base"; \
+	export ARTEX_LLM_MODEL="$$model"; \
+	export ARTEX_ALLOW_UNISOLATED=1; \
+	echo "[artex] AI/ML API LLM: provider=openai base=$$ARTEX_LLM_BASE_URL model=$$ARTEX_LLM_MODEL (key configured)"; \
 	echo "[artex] Starting backend (:8787), proxy (:8788), frontend (http://localhost:3000)..."; \
 	bash dev.sh
 

@@ -49,6 +49,10 @@ selects a coverage profile; it is only valid in coverage mode. `broad` is the de
 | `--report` | Fetch and print the Markdown report after waiting (implies `--wait`). |
 | `--json` | Print machine-readable JSON. Without `--wait`, this is the created task; with `--wait`, it is the task summary with findings, frontier, outcome, and report. |
 | `--fail-on <severity>` | Exit `3` if any non-dismissed finding meets or exceeds `critical`, `high`, `medium`, or `low` (ignores `false_positive`, `duplicate`, and `ignored`; implies `--wait`). |
+| `--sarif-out <path>` | Write the task-scoped SARIF v2.1.0 report atomically (`0600`) after waiting, even when `--fail-on` exits `3` (implies `--wait`). |
+| `--provider <list>` | LLM provider preset(s) or saved profile name(s), comma-separated (`openuncensored`/`ou`, `aimlapi`/`aiml`). Reuses existing profiles or auto-creates missing presets from env vars. |
+| `--model <id>` | Optional model override when using a single `--provider`. |
+| `--rotate` | Enable multi-LLM worker rotation (automatically enabled when multiple `--provider` values are supplied). |
 | `--dry-run` | Print the task creation JSON payload without contacting the server. |
 | `--url <url>` | ARTEX server URL (default `http://127.0.0.1:8787` or `ARTEX_URL`). |
 | `--token <jwt>` | Bearer token (prefer `ARTEX_TOKEN`; a flag is visible in the process list). |
@@ -87,9 +91,24 @@ ARTEX_URL=http://127.0.0.1:8787 ARTEX_PASSWORD="$PASSWORD" \
 
 # Inspect the payload without contacting the server
 ./artex run example.com --dry-run
+
+# CI gate: export SARIF for Code Scanning and exit 3 on high/critical findings
+ARTEX_TOKEN="$TOKEN" ./artex run example.com --fail-on high --sarif-out results.sarif
+
+# Select OpenUncensored or AI/ML API (or rotate across both) directly from the CLI
+OPENUNCENSORED_API_KEY="$OU_KEY" ./artex run example.com --provider openuncensored --wait
+AIMLAPI_API_KEY="$AIML_KEY" ./artex run example.com --provider aimlapi --wait
+./artex run example.com --provider openuncensored,aimlapi --wait
 ```
 
 When waiting, progress lines go to stderr; the final summary (or JSON) goes to stdout.
+
+For HTTP errors, the CLI keeps the status code and replaces the body with
+`[REDACTED]`. This also applies to optional request warnings. Redirects remain
+blocked. Malformed server URLs and JSON decoding errors use generic messages.
+Network failures use local messages because malformed redirect headers can
+appear in raw transport errors. Check access-controlled server logs for more
+detail. Protect successful task output and reports separately.
 
 ## Start with OpenUncensored and run an attack through Make
 
@@ -121,7 +140,15 @@ make attack TARGET=example.com WAIT=0 REPORT=0   # create only / skip report
 `make cli` creates a task without waiting by default (pass `WAIT=1 REPORT=1` to follow
 it); `make attack` always waits and includes the report unless disabled with `WAIT=0` or
 `REPORT=0`. Both read `ARTEX_URL`, `ARTEX_TOKEN`, `ARTEX_USERNAME` and `ARTEX_PASSWORD`
-from the environment or selected `.env` lines (exported values win). Other Make targets:
+from the environment or selected `.env` lines (exported values win).
+
+To use **AI/ML API** instead of OpenUncensored, set `AIMLAPI_API_KEY` (or `AIMLAPI_KEY`)
+and run `make up-aimlapi`. It maps the key to `OPENAI_API_KEY` and configures
+`ARTEX_LLM_PROVIDER=openai`, `ARTEX_LLM_BASE_URL=https://api.aimlapi.com/v1`, and
+`ARTEX_LLM_MODEL=aimlapi/deepseek-v4.1-flash-1214-uncensored` (override with
+`AIMLAPI_BASE_URL` or `AIMLAPI_MODEL`).
+
+Other Make targets:
 `make status`, `make down`, `make help`.
 
 ## Exit codes

@@ -84,6 +84,8 @@ docker compose logs artex | grep "Setup token"
 
 ### Run a task from the CLI
 
+The CLI omits HTTP error bodies from diagnostics to protect credentials in CI logs. Treat successful reports and task output as sensitive. See [the safety review](docs/UPGRADE_RESEARCH.md).
+
 The same `artex` binary includes a `run` subcommand that creates (and optionally follows)
 a task on a running ARTEX server; there is no separate client binary. Build it with
 `make build` or use an installed/released `artex` binary.
@@ -107,14 +109,30 @@ make cli TARGET=https://app.example.com AIM="Find IDOR in billing endpoints" WAI
 # Start the local stack with OpenUncensored, then run a full attack end-to-end
 export OPENUNCENSORED_API_KEY=ou-...             # or put it in .env (OU_API_KEY also works)
 make up-openuncensored
+
+# Or start the local stack with AI/ML API (OpenAI-compatible)
+export AIMLAPI_API_KEY=...                       # or put it in .env (AIMLAPI_KEY also works)
+make up-aimlapi
+
 export ARTEX_PASSWORD=...                        # or ARTEX_TOKEN
 make attack TARGET=example.com                   # waits, then prints findings/frontier/outcome/report
 make attack TARGET=example.com AIM="Find IDOR in billing endpoints"
+
+# Select providers directly from the CLI (reuses existing profiles or creates from env vars)
+./artex run example.com --provider openuncensored --wait
+./artex run example.com --provider aimlapi --wait
+./artex run example.com --provider aimlapi --model aimlapi/deepseek-v4.1-flash-1214-uncensored --wait
+./artex run example.com --provider ou,aiml --wait                 # auto-enables worker rotation
+
+# CI gate: export SARIF v2.1.0 and exit 3 on high/critical findings
+./artex run example.com --fail-on high --sarif-out results.sarif
 ```
 
 `make up-openuncensored` starts PostgreSQL 16 plus backend `:8787`, proxy `:8788` and
 UI `:3000`, configuring OpenUncensored (`https://api.openuncensored.com/v1`, model
-`deepseek-v4.1-flash-1214-uncensored`) without printing the key. On first start, open
+`deepseek-v4.1-flash-1214-uncensored`) without printing the key. `make up-aimlapi` does
+the same for AI/ML API (`https://api.aimlapi.com/v1`, model
+`aimlapi/deepseek-v4.1-flash-1214-uncensored`). On first start, open
 `/setup` and enter the setup token from the server console to set the operator password.
 `make attack` defaults to `WAIT` and `REPORT` on (`WAIT=0`/`REPORT=0` disable them);
 `make cli` creates without waiting unless `WAIT=1`.
@@ -129,8 +147,9 @@ UI `:3000`, configuring OpenUncensored (`https://api.openuncensored.com/v1`, mod
 - **Following a run:** `--wait` polls until the task is done/failed/timed out, printing
   progress to stderr and a summary to stdout; `--report` adds the Markdown report;
   `--json` emits machine-readable output; `--fail-on high` exits `3` for CI gates when a
-  non-dismissed finding meets or exceeds the threshold; `--dry-run` prints the creation payload without
-  contacting the server.
+  non-dismissed finding meets or exceeds the threshold; `--sarif-out results.sarif` writes the
+  task-scoped SARIF v2.1.0 report atomically (even when `--fail-on` exits `3`); `--dry-run` prints
+  the creation payload without contacting the server.
 - **Credentials:** prefer `ARTEX_TOKEN` or `ARTEX_PASSWORD` (with optional `ARTEX_USERNAME`,
   default `ARTEX`) over `--token`/`--password`, so secrets do not appear in process
   listings. Redirects are refused and secrets are redacted from error output.

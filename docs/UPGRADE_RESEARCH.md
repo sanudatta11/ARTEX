@@ -19,3 +19,9 @@ Estimates are engineering judgments.
 | 3 | Filter successful task and report output | Depends on distribution | High | Changes the evidence operators receive |
 
 Implement 1. Moving replacement ahead of clipping alone still exposes unknown credentials. Defer 2 and 3 pending explicit export contracts. Planner and worker frontier summaries (agent/coverage_frontier.go), clean-room retests (docs/clean-room-retest.md), report/findings.go and the server traffic routes have separate data paths. This change makes no claim about their confidentiality or task success rates.
+
+## Regression experiment
+
+On 2026-12-27, a Go overlay restored the client and run code from 1d0fbac5 while keeping TestRunPrivateDiagnostics. Five of six mock cases failed the combined privacy and diagnostic checks. The old client printed the partial token at the 1024-byte boundary, an unknown body marker, malformed redirect details and invalid URL input. A large error lost its HTTP status to the size check. The malformed success case already returned a decode failure. All six passed after the change. These fixtures measure local behavior only.
+
+The client now checks HTTP status before reading the body and maps network failures to local messages. Cancellation and deadline errors remain identifiable. It no longer keeps a separate list of passwords and tokens for string replacement. Successful payloads are outside this boundary. Run `go test ./internal/artexcli -run TestRunPrivateDiagnostics -count=1` to repeat the fixtures.
