@@ -22,20 +22,22 @@ type createTaskRequest struct {
 }
 
 type llmProfileDTO struct {
-	ID      int64  `json:"id"`
-	Name    string `json:"name"`
-	Format  string `json:"format"`
-	BaseURL string `json:"base_url,omitempty"`
-	Model   string `json:"model"`
+	ID             int64  `json:"id"`
+	Name           string `json:"name"`
+	Format         string `json:"format"`
+	BaseURL        string `json:"base_url,omitempty"`
+	Model          string `json:"model"`
+	MaxTokensField string `json:"max_tokens_field,omitempty"`
 }
 
 type saveLLMProfileRequest struct {
-	ID      int64  `json:"id,omitempty"`
-	Name    string `json:"name"`
-	Format  string `json:"format"`
-	BaseURL string `json:"base_url,omitempty"`
-	Model   string `json:"model"`
-	APIKey  string `json:"api_key"`
+	ID             int64  `json:"id,omitempty"`
+	Name           string `json:"name"`
+	Format         string `json:"format"`
+	BaseURL        string `json:"base_url,omitempty"`
+	Model          string `json:"model"`
+	MaxTokensField string `json:"max_tokens_field,omitempty"`
+	APIKey         string `json:"api_key"`
 }
 
 type findingCounts struct {

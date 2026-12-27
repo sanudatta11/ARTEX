@@ -8,14 +8,15 @@ import (
 )
 
 type providerPreset struct {
-	Name        string
-	DisplayName string
-	Format      string
-	BaseURL     string
-	Model       string
-	KeyEnvs     []string
-	BaseURLEnv  string
-	ModelEnv    string
+	Name           string
+	DisplayName    string
+	Format         string
+	BaseURL        string
+	Model          string
+	MaxTokensField string
+	KeyEnvs        []string
+	BaseURLEnv     string
+	ModelEnv       string
 }
 
 var builtinProviderPresets = []providerPreset{
@@ -40,21 +41,22 @@ var builtinProviderPresets = []providerPreset{
 		ModelEnv:    "AIMLAPI_MODEL",
 	},
 	{
-		Name:        "openai",
-		DisplayName: "OpenAI",
-		Format:      "openai",
-		BaseURL:     "https://api.openai.com/v1",
-		Model:       "gpt-5",
-		KeyEnvs:     []string{"OPENAI_API_KEY"},
-		BaseURLEnv:  "OPENAI_BASE_URL",
-		ModelEnv:    "OPENAI_MODEL",
+		Name:           "openai",
+		DisplayName:    "OpenAI",
+		Format:         "openai",
+		BaseURL:        "https://api.openai.com/v1",
+		Model:          "gpt-6.2-sol",
+		MaxTokensField: "max_completion_tokens",
+		KeyEnvs:        []string{"OPENAI_API_KEY"},
+		BaseURLEnv:     "OPENAI_BASE_URL",
+		ModelEnv:       "OPENAI_MODEL",
 	},
 	{
 		Name:        "openai-responses",
 		DisplayName: "OpenAI Responses",
 		Format:      "openai-responses",
 		BaseURL:     "https://api.openai.com/v1",
-		Model:       "gpt-5",
+		Model:       "gpt-6.2-sol",
 		KeyEnvs:     []string{"OPENAI_API_KEY"},
 		BaseURLEnv:  "OPENAI_BASE_URL",
 		ModelEnv:    "OPENAI_MODEL",
@@ -138,26 +140,37 @@ func resolveProviderProfiles(ctx context.Context, client *apiClient, providers [
 		}
 
 		if p, ok := byName[lookupName]; ok {
-			if modelOverride != "" && !strings.EqualFold(strings.TrimSpace(p.Model), modelOverride) {
+			needModelUpdate := modelOverride != "" && !strings.EqualFold(strings.TrimSpace(p.Model), modelOverride)
+			needFieldUpdate := isPreset && preset.MaxTokensField != "" && strings.TrimSpace(p.MaxTokensField) != preset.MaxTokensField
+			if needModelUpdate || needFieldUpdate {
 				if !isPreset {
 					return nil, fmt.Errorf("profile %q uses model %q (cannot override with --model %q without a built-in preset)", p.Name, p.Model, modelOverride)
 				}
-				// Re-save preset profile with the requested model only when an API key is available.
+				// Re-save preset profile with updated model or max_tokens_field when an API key is available.
 				key := firstEnv(preset.KeyEnvs...)
 				if key == "" {
-					return nil, fmt.Errorf("profile %q uses model %q; set %s to update it to %q", p.Name, p.Model, strings.Join(preset.KeyEnvs, " or "), modelOverride)
+					if needModelUpdate {
+						return nil, fmt.Errorf("profile %q uses model %q; set %s to update it to %q", p.Name, p.Model, strings.Join(preset.KeyEnvs, " or "), modelOverride)
+					}
+					ids = append(ids, p.ID)
+					continue
 				}
 				baseURL := firstEnv(preset.BaseURLEnv)
 				if baseURL == "" {
 					baseURL = preset.BaseURL
 				}
+				model := p.Model
+				if needModelUpdate {
+					model = modelOverride
+				}
 				saved, err := client.saveLLMProfile(ctx, saveLLMProfileRequest{
-					ID:      p.ID,
-					Name:    preset.Name,
-					Format:  preset.Format,
-					BaseURL: baseURL,
-					Model:   modelOverride,
-					APIKey:  key,
+					ID:             p.ID,
+					Name:           preset.Name,
+					Format:         preset.Format,
+					BaseURL:        baseURL,
+					Model:          model,
+					MaxTokensField: preset.MaxTokensField,
+					APIKey:         key,
 				})
 				if err != nil {
 					return nil, fmt.Errorf("update %s LLM profile: %w", preset.DisplayName, err)
@@ -188,11 +201,12 @@ func resolveProviderProfiles(ctx context.Context, client *apiClient, providers [
 			model = preset.Model
 		}
 		saved, err := client.saveLLMProfile(ctx, saveLLMProfileRequest{
-			Name:    preset.Name,
-			Format:  preset.Format,
-			BaseURL: baseURL,
-			Model:   model,
-			APIKey:  key,
+			Name:           preset.Name,
+			Format:         preset.Format,
+			BaseURL:        baseURL,
+			Model:          model,
+			MaxTokensField: preset.MaxTokensField,
+			APIKey:         key,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("create %s LLM profile: %w", preset.DisplayName, err)

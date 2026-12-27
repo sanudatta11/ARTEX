@@ -174,3 +174,38 @@ func TestRunOpenAIResponsesAndGeminiPresets(t *testing.T) {
 		t.Fatalf("API key leaked in CLI output: %s", combined)
 	}
 }
+
+func TestRunOpenAIPresetSetsMaxCompletionTokens(t *testing.T) {
+	clearARTEXEnv(t)
+	t.Setenv("OPENAI_API_KEY", "sk-oai-secret")
+
+	var saved saveLLMProfileRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/llm/profiles":
+			writeJSONResponse(w, http.StatusOK, map[string]any{
+				"profiles": []llmProfileDTO{
+					{ID: 3, Name: "openai", Format: "openai", BaseURL: "https://api.openai.com/v1", Model: "gpt-6.2-sol", MaxTokensField: ""},
+				},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/llm/profiles":
+			_ = json.NewDecoder(r.Body).Decode(&saved)
+			writeJSONResponse(w, http.StatusOK, llmProfileDTO{ID: 3, Name: saved.Name, Format: saved.Format, BaseURL: saved.BaseURL, Model: saved.Model, MaxTokensField: saved.MaxTokensField})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/tasks":
+			var req createTaskRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			writeJSONResponse(w, http.StatusCreated, createdTaskResponse(req))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	code, _, stderr := runCLI(t, "example.com", "--url", srv.URL, "--token", "tok", "--provider", "openai")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr=%s", code, stderr)
+	}
+	if saved.MaxTokensField != "max_completion_tokens" {
+		t.Fatalf("expected max_tokens_field=max_completion_tokens, got %q", saved.MaxTokensField)
+	}
+}

@@ -326,7 +326,7 @@ func parseRunConfig(args []string, stderr io.Writer) (*runConfig, error) {
 		return nil, errors.New("--model can only be used with a single --provider")
 	}
 	descriptionValue := strings.TrimSpace(*description)
-	if descriptionValue == "" {
+	if descriptionValue == "" && targetURL != "" {
 		descriptionValue = "ARTEX CLI run against " + targetURL
 	}
 	req := createTaskRequest{
