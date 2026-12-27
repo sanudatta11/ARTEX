@@ -1,4 +1,4 @@
-.PHONY: help pg-up up up-openuncensored up-aimlapi down status build mcp-build test cli attack
+.PHONY: help pg-up up up-openai up-openuncensored up-aimlapi down status build mcp-build test cli attack
 
 PG_SERVICE ?= postgresql@16
 PG_BIN     ?= /opt/homebrew/opt/$(PG_SERVICE)/bin
@@ -18,6 +18,10 @@ CLI_ARGS   ?=
 ARTEX_ENV_FILE ?= .env
 ENV_HELPER     := scripts/make-env.sh
 
+# OpenAI API defaults for `make up-openai`.
+OPENAI_BASE_URL ?= https://api.openai.com/v1
+OPENAI_MODEL    ?= gpt-6.2-sol
+
 # OpenUncensored (OpenAI-compatible) defaults for `make up-openuncensored`.
 OPENUNCENSORED_BASE_URL ?= https://api.openuncensored.com/v1
 OPENUNCENSORED_MODEL    ?= deepseek-v4.1-flash-1214-uncensored
@@ -29,6 +33,8 @@ AIMLAPI_MODEL    ?= aimlapi/deepseek-v4.1-flash-1214-uncensored
 help:
 	@echo "ARTEX local dev commands:"
 	@echo "  make up                          Start PostgreSQL 16 + ARTEX dev stack (backend :8787, proxy :8788, UI :3000)"
+	@echo "  make up-openai                   Start local dev stack with OpenAI Responses (needs OPENAI_API_KEY; sets ARTEX_SANDBOX=off)"
+	@echo "                                   optional: OPENAI_MODEL=... (default $(OPENAI_MODEL)) ARTEX_SANDBOX=required"
 	@echo "  make up-openuncensored           Start the stack with OpenUncensored (needs OPENUNCENSORED_API_KEY or OU_API_KEY)"
 	@echo "                                   optional: OPENUNCENSORED_MODEL=... OPENUNCENSORED_BASE_URL=..."
 	@echo "  make up-aimlapi                  Start the stack with AI/ML API (needs AIMLAPI_API_KEY or AIMLAPI_KEY)"
@@ -56,6 +62,27 @@ pg-up:
 up: pg-up
 	@echo "[artex] Starting backend (:8787), proxy (:8788), frontend (http://localhost:3000)..."
 	@ARTEX_ALLOW_UNISOLATED=1 bash dev.sh
+
+up-openai: pg-up
+	@set -eu; \
+	export ARTEX_ENV_FILE="$(ARTEX_ENV_FILE)"; \
+	. $(ENV_HELPER); \
+	artex_load_dotenv_keys OPENAI_API_KEY OPENAI_MODEL OPENAI_BASE_URL ARTEX_LLM_MODEL ARTEX_SANDBOX; \
+	if [ -z "$${OPENAI_API_KEY:-}" ]; then \
+		echo "error: OPENAI_API_KEY is required. Export OPENAI_API_KEY or add it to $(ARTEX_ENV_FILE)." >&2; \
+		exit 2; \
+	fi; \
+	model="$${ARTEX_LLM_MODEL:-$${OPENAI_MODEL:-$(OPENAI_MODEL)}}"; \
+	sandbox="$${ARTEX_SANDBOX:-off}"; \
+	export OPENAI_API_KEY; \
+	export ARTEX_LLM_PROVIDER=openai-responses; \
+	export ARTEX_LLM_BASE_URL="$${OPENAI_BASE_URL:-$(OPENAI_BASE_URL)}"; \
+	export ARTEX_LLM_MODEL="$$model"; \
+	export ARTEX_SANDBOX="$$sandbox"; \
+	export ARTEX_ALLOW_UNISOLATED=1; \
+	echo "[artex] OpenAI LLM: provider=openai-responses model=$$ARTEX_LLM_MODEL sandbox=$$ARTEX_SANDBOX (key configured)"; \
+	echo "[artex] Starting backend (:8787), proxy (:8788), frontend (http://localhost:3000)..."; \
+	bash dev.sh
 
 up-openuncensored: pg-up
 	@set -eu; \
