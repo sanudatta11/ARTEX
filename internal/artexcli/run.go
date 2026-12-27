@@ -202,7 +202,7 @@ func parseRunConfig(args []string, stderr io.Writer) (*runConfig, error) {
 		jsonOut       = fs.Bool("json", false, "print JSON output")
 		failOn        = fs.String("fail-on", "", "exit 3 if any non-dismissed finding meets or exceeds severity (critical|high|medium|low; implies --wait)")
 		sarifOut      = fs.String("sarif-out", "", "write task-scoped SARIF v2.1.0 report to this file after waiting (implies --wait)")
-		providerFlag  = fs.String("provider", "", "LLM provider preset(s) or saved profile name(s), comma-separated (openuncensored|ou, aimlapi|aiml)")
+		providerFlag  = fs.String("provider", "", "LLM provider preset(s) or saved profile name(s), comma-separated (openuncensored|ou, aimlapi|aiml, openai, openai-responses, gemini)")
 		modelFlag     = fs.String("model", "", "optional model override when using a single --provider")
 		rotateFlag    = fs.Bool("rotate", false, "enable multi-LLM worker rotation (auto-enabled when multiple --provider values are given)")
 		dryRun        = fs.Bool("dry-run", false, "print the task creation payload without contacting the server")

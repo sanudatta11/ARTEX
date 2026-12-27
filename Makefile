@@ -1,4 +1,4 @@
-.PHONY: help pg-up up up-openuncensored up-aimlapi down status build test cli attack
+.PHONY: help pg-up up up-openuncensored up-aimlapi down status build mcp-build test cli attack
 
 PG_SERVICE ?= postgresql@16
 PG_BIN     ?= /opt/homebrew/opt/$(PG_SERVICE)/bin
@@ -39,6 +39,7 @@ help:
 	@echo "  make down                        Stop ARTEX dev stack and PostgreSQL 16"
 	@echo "  make status                      Check PostgreSQL, backend, proxy, and UI ports"
 	@echo "  make build                       Build the artex binary (without embedded UI)"
+	@echo "  make mcp-build                   Build the artex-mcp-server stdio binary for Codex/Cursor/Antigravity"
 	@echo "  make test                        Run Go tests"
 	@echo "  make cli TARGET=example.com      Create a task from the CLI (optional: AIM, WAIT=1, REPORT=1, CLI_ARGS)"
 	@echo "  Auth env: ARTEX_URL, ARTEX_TOKEN or ARTEX_USERNAME/ARTEX_PASSWORD"
@@ -115,6 +116,11 @@ build:
 	@echo "[artex] Building $(ARTEX_BIN)..."
 	@go build -o $(ARTEX_BIN) ./cmd/artex
 	@echo "[artex] Built $(ARTEX_BIN). Run './$(ARTEX_BIN) run <target>' to create a task."
+
+mcp-build:
+	@echo "[artex] Building artex-mcp-server..."
+	@go build -trimpath -o artex-mcp-server ./cmd/artex-mcp-server
+	@echo "[artex] Built artex-mcp-server. See docs/IDE_INTEGRATIONS.md for Codex/Cursor/Antigravity setup."
 
 test:
 	@go test ./...

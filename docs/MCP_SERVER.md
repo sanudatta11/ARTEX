@@ -8,6 +8,8 @@
 go build -trimpath -o artex-mcp-server ./cmd/artex-mcp-server
 ```
 
+For copy-paste setup snippets connecting **OpenAI Codex CLI**, **Cursor**, and **Google Antigravity** (plus how to use ChatGPT Pro/Business bundled API credits inside ARTEX), see [IDE_INTEGRATIONS.md](IDE_INTEGRATIONS.md).
+
 ## Configuration
 
 | Environment variable | Required | Description |

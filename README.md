@@ -156,7 +156,8 @@ the same for AI/ML API (`https://api.aimlapi.com/v1`, model
 
 Requires a running ARTEX server, an initialized operator password/token, and a configured
 LLM. See [docs/CLI.md](docs/CLI.md) for every flag, environment variable, output format,
-and exit code.
+and exit code. To drive ARTEX from **Codex CLI**, **Cursor**, or **Antigravity** via MCP,
+see [docs/IDE_INTEGRATIONS.md](docs/IDE_INTEGRATIONS.md).
 
 ---
 

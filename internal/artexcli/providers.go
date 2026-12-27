@@ -39,6 +39,36 @@ var builtinProviderPresets = []providerPreset{
 		BaseURLEnv:  "AIMLAPI_BASE_URL",
 		ModelEnv:    "AIMLAPI_MODEL",
 	},
+	{
+		Name:        "openai",
+		DisplayName: "OpenAI",
+		Format:      "openai",
+		BaseURL:     "https://api.openai.com/v1",
+		Model:       "gpt-5",
+		KeyEnvs:     []string{"OPENAI_API_KEY"},
+		BaseURLEnv:  "OPENAI_BASE_URL",
+		ModelEnv:    "OPENAI_MODEL",
+	},
+	{
+		Name:        "openai-responses",
+		DisplayName: "OpenAI Responses",
+		Format:      "openai-responses",
+		BaseURL:     "https://api.openai.com/v1",
+		Model:       "gpt-5",
+		KeyEnvs:     []string{"OPENAI_API_KEY"},
+		BaseURLEnv:  "OPENAI_BASE_URL",
+		ModelEnv:    "OPENAI_MODEL",
+	},
+	{
+		Name:        "gemini",
+		DisplayName: "Google Gemini",
+		Format:      "openai",
+		BaseURL:     "https://generativelanguage.googleapis.com/v1beta/openai/",
+		Model:       "gemini-2.5-flash",
+		KeyEnvs:     []string{"GEMINI_API_KEY", "GOOGLE_API_KEY"},
+		BaseURLEnv:  "GEMINI_BASE_URL",
+		ModelEnv:    "GEMINI_MODEL",
+	},
 }
 
 func lookupProviderPreset(name string) (providerPreset, bool) {
@@ -47,6 +77,12 @@ func lookupProviderPreset(name string) (providerPreset, bool) {
 		return builtinProviderPresets[0], true
 	case "aimlapi", "aiml", "ai-ml-api":
 		return builtinProviderPresets[1], true
+	case "openai", "oai":
+		return builtinProviderPresets[2], true
+	case "openai-responses", "responses":
+		return builtinProviderPresets[3], true
+	case "gemini", "google":
+		return builtinProviderPresets[4], true
 	default:
 		return providerPreset{}, false
 	}
@@ -134,7 +170,7 @@ func resolveProviderProfiles(ctx context.Context, client *apiClient, providers [
 		}
 
 		if !isPreset {
-			return nil, fmt.Errorf("LLM provider/profile %q not found (built-in presets: openuncensored, aimlapi)", rawName)
+			return nil, fmt.Errorf("LLM provider/profile %q not found (built-in presets: openuncensored, aimlapi, openai, openai-responses, gemini)", rawName)
 		}
 		key := firstEnv(preset.KeyEnvs...)
 		if key == "" {

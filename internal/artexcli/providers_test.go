@@ -116,3 +116,61 @@ func TestRunProviderReusesExistingProfileAndValidatesModel(t *testing.T) {
 		t.Fatalf("expected llm_rotate=false for single provider")
 	}
 }
+
+func TestRunOpenAIResponsesAndGeminiPresets(t *testing.T) {
+	clearARTEXEnv(t)
+	t.Setenv("OPENAI_API_KEY", "sk-oai-secret")
+	t.Setenv("GEMINI_API_KEY", "gm-secret")
+
+	var savedProfiles []saveLLMProfileRequest
+	var gotTaskReq createTaskRequest
+	var nextID int64 = 20
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/llm/profiles":
+			writeJSONResponse(w, http.StatusOK, map[string]any{"profiles": []llmProfileDTO{}})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/llm/profiles":
+			var req saveLLMProfileRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				t.Errorf("decode save profile: %v", err)
+			}
+			savedProfiles = append(savedProfiles, req)
+			nextID++
+			writeJSONResponse(w, http.StatusOK, llmProfileDTO{
+				ID:      nextID,
+				Name:    req.Name,
+				Format:  req.Format,
+				BaseURL: req.BaseURL,
+				Model:   req.Model,
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/tasks":
+			_ = json.NewDecoder(r.Body).Decode(&gotTaskReq)
+			writeJSONResponse(w, http.StatusCreated, createdTaskResponse(gotTaskReq))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	code, stdout, stderr := runCLI(t, "example.com", "--url", srv.URL, "--token", "tok", "--provider", "openai-responses,gemini")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr=%s", code, stderr)
+	}
+	if len(savedProfiles) != 2 {
+		t.Fatalf("savedProfiles count = %d, want 2", len(savedProfiles))
+	}
+	if savedProfiles[0].Format != "openai-responses" || savedProfiles[0].BaseURL != "https://api.openai.com/v1" {
+		t.Errorf("unexpected openai-responses profile: %+v", savedProfiles[0])
+	}
+	if savedProfiles[1].Format != "openai" || !strings.Contains(savedProfiles[1].BaseURL, "generativelanguage.googleapis.com") {
+		t.Errorf("unexpected gemini profile: %+v", savedProfiles[1])
+	}
+	if !gotTaskReq.LLMRotate || len(gotTaskReq.LLMProfileIDs) != 2 {
+		t.Errorf("expected rotated task with 2 profiles, got ids=%v rotate=%v", gotTaskReq.LLMProfileIDs, gotTaskReq.LLMRotate)
+	}
+	combined := stdout + stderr
+	if strings.Contains(combined, "sk-oai-secret") || strings.Contains(combined, "gm-secret") {
+		t.Fatalf("API key leaked in CLI output: %s", combined)
+	}
+}
