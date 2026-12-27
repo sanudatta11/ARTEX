@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/Autumn-27/artex/internal/artexcli"
 	"github.com/Autumn-27/artex/internal/clihelp"
 	"io"
 	"log"
@@ -96,6 +97,12 @@ func main() {
 	// Started as the Bash shim or as an MCP drop command: drop the identity and exec
 	// the real program. It returns only for an ordinary start.
 	server.RunExecShimIfRequested(os.Args)
+	// `artex run <target>` is the client subcommand that talks to a running
+	// ARTEX server. Dispatch before env sealing: the client needs no server
+	// re-exec, and its credentials arrive through the normal environment.
+	if len(os.Args) >= 2 && os.Args[1] == "run" {
+		os.Exit(artexcli.Main(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	// Before any listener or child exists: keep the secrets out of /proc/<pid>/environ.
 	server.SealProcessEnv()
 	os.Exit(run())
@@ -113,6 +120,15 @@ func flagWasSet(name string) bool {
 }
 
 func run() int {
+	flag.Usage = func() {
+		out := flag.CommandLine.Output()
+		fmt.Fprintln(out, "Usage:")
+		fmt.Fprintln(out, "  artex [flags]                        start the ARTEX server")
+		fmt.Fprintln(out, "  artex run <target> [flags]           create a task on a running server")
+		fmt.Fprintln(out)
+		fmt.Fprintln(out, "Server flags:")
+		flag.PrintDefaults()
+	}
 	var (
 		addr    = flag.String("addr", "127.0.0.1:8787", clihelp.T("HTTP listen address", "alamat HTTP untuk mendengarkan"))
 		dataDir = flag.String("data", filepath.Join(config.BaseDir(), "data"), clihelp.T("runtime data directory: traffic index, task files, transcripts (default: data/ next to the executable)", "direktori data runtime: indeks trafik, berkas tugas, transkrip (default: data/ di samping executable)"))

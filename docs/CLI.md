@@ -1,0 +1,103 @@
+# Run ARTEX from the CLI (`artex run`)
+
+`artex run` is a subcommand of the existing `artex` binary. It creates a task on a
+running ARTEX server over the authenticated HTTP API and, optionally, waits for the
+task to finish and summarizes its findings, coverage frontier, and report.
+
+```text
+artex run <target> [flags]
+```
+
+`<target>` is a domain (`example.com`), an IP address or `host:port`, or a full
+`http://`/`https://` URL. A bare domain becomes `https://<domain>`; a bare IP or
+`localhost` becomes `http://`; an explicit `:port` selects the scheme matching the
+server's own target parsing. Wildcards, embedded URL credentials, and targets with
+spaces are rejected.
+
+Flags may appear before or after the target.
+
+## AIM and the default broad run
+
+- **With `--aim "<goal>"`**: the default task mode is `goal`. The task goal is built
+  with the target first (so the server seeds the initial exact-host operator scope from
+  it) followed by the AIM verbatim and evidence instructions.
+- **Without `--aim`**: the default task mode is `coverage`. The goal asks for coverage
+  of all open areas, possibilities, and attack vectors, and the task carries the union
+  of ARTEX's `web_api`, `auth_access`, and `recon_surface` risk classes:
+  `route_discovery`, `authn_authz`, `idor_bola`, `injection`, `ssrf`,
+  `business_logic`, `misconfig`, `authn_bypass`, `session_mgmt`,
+  `privilege_escalation`, `csrf_cors`, `subdomain_asset`, `port_service`, and
+  `js_static_secrets`.
+
+Use `--mode goal|coverage|ctf` to override the default (for example `ctf` for an owned
+lab target; see [ctf-mode.md](ctf-mode.md)). `--profile web_api|auth_access|recon_surface|android_apk|broad`
+selects a coverage profile; it is only valid in coverage mode. `broad` is the default.
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--aim <text>` | Task goal/objective. Omit for broad coverage. |
+| `--mode auto\|goal\|coverage\|ctf` | Task mode. Default `auto`: `goal` with `--aim`, `coverage` without. |
+| `--profile <name>` | Coverage profile (`web_api`, `auth_access`, `recon_surface`, `android_apk`, `broad`). Requires coverage mode. |
+| `--name <text>` | Optional task name. |
+| `--description <text>` | Optional task description (default: `ARTEX CLI run against <target>`). |
+| `--timeout <seconds>` | Task timeout; `0` uses the server default. |
+| `--wait` | Poll the task until it reaches `done`, `failed`, or `timeout`, then summarize. |
+| `--wait-timeout <duration>` | Maximum time to wait with `--wait`; `0` waits without a client-side limit. |
+| `--poll <duration>` | Poll interval with `--wait` (default `5s`). |
+| `--report` | Fetch and print the Markdown report after waiting (implies `--wait`). |
+| `--json` | Print machine-readable JSON. Without `--wait`, this is the created task; with `--wait`, it is the task summary with findings, frontier, outcome, and report. |
+| `--dry-run` | Print the task creation JSON payload without contacting the server. |
+| `--url <url>` | ARTEX server URL (default `http://127.0.0.1:8787` or `ARTEX_URL`). |
+| `--token <jwt>` | Bearer token (prefer `ARTEX_TOKEN`; a flag is visible in the process list). |
+| `--username <name>` | Login username (default `ARTEX` or `ARTEX_USERNAME`). |
+| `--password <password>` | Login password used when no token is set (prefer `ARTEX_PASSWORD`; a flag is visible in the process list). |
+
+## Environment and authentication
+
+| Variable | Description |
+| --- | --- |
+| `ARTEX_URL` | Server base URL, e.g. `http://127.0.0.1:8787`. Credentials embedded in the URL are rejected. |
+| `ARTEX_TOKEN` | Bearer token. When set, it is used directly. |
+| `ARTEX_USERNAME` | Login username when no token is set (default `ARTEX`). |
+| `ARTEX_PASSWORD` | Login password. When no token is set, the CLI calls `POST /api/auth/login` and uses the returned token. |
+
+Prefer environment variables over `--token`/`--password` so credentials do not appear
+in process listings. Tokens and passwords are redacted from error output, and HTTP
+redirects are refused so a bearer token cannot be forwarded to another origin.
+
+## Examples
+
+```bash
+# Full open-surface coverage (no AIM); create the task and return its id
+ARTEX_TOKEN="$TOKEN" ./artex run example.com
+
+# Same, wait for completion and print findings, frontier, and the Markdown report
+ARTEX_TOKEN="$TOKEN" ./artex run example.com --wait --report
+
+# Targeted AIM
+ARTEX_TOKEN="$TOKEN" ./artex run https://app.example.com \
+  --aim "Find IDOR in the billing endpoints and prove it with evidence" --wait
+
+# Log in with the admin password instead of a token
+ARTEX_URL=http://127.0.0.1:8787 ARTEX_PASSWORD="$PASSWORD" \
+  ./artex run 192.0.2.10:8080 --json
+
+# Inspect the payload without contacting the server
+./artex run example.com --dry-run
+```
+
+When waiting, progress lines go to stderr; the final summary (or JSON) goes to stdout.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Task created (or finished with `done` when `--wait` is set). |
+| `1` | Request, authentication, or wait error; a waited task ended `failed`/`timeout`; or `--wait-timeout` elapsed. |
+| `2` | Invalid arguments or target. |
+| `130` | Interrupted while waiting (the task keeps running on the server). |
+
+The CLI does not bypass server security boundaries: task scope, target gate,
+intercept rules, egress policy, and approvals remain enforced by ARTEX.

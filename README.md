@@ -18,7 +18,7 @@ and every finding stays bound to the assets and HTTP traffic that prove it.
 [![Go](https://img.shields.io/github/go-mod/go-version/BaaRai/ARTEX?color=6b34db)](go.mod)
 [![Discord](https://img.shields.io/badge/Discord-join%20the%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/VKyvMTcgXh)
 
-[Quick start](#quick-start) · [Install guide](INSTALL.md) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Installation](#installation) · [Configuration](#configuration) · [Security](SECURITY.md)
+[Quick start](#quick-start) · [CLI](#run-a-task-from-the-cli) · [Install guide](INSTALL.md) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Installation](#installation) · [Configuration](#configuration) · [Security](SECURITY.md)
 
 [![Join us on Discord](https://img.shields.io/badge/JOIN%20US%20ON-DISCORD-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/VKyvMTcgXh) [![Follow me on X](web/public/x-badge-big.svg)](https://x.com/racem_m3lm)
 
@@ -81,6 +81,48 @@ docker compose logs artex | grep "Setup token"
 > Registry at `ghcr.io/baarai/artex`; `0.7.1` and later pull anonymously. For pulling the
 > prebuilt image and all other installation paths (script, binaries, source, release archives),
 > see [Installation](#installation).
+
+### Run a task from the CLI
+
+The same `artex` binary includes a `run` subcommand that creates (and optionally follows)
+a task on a running ARTEX server; there is no separate client binary. Build it with
+`make build` or use an installed/released `artex` binary.
+
+```bash
+export ARTEX_URL=http://127.0.0.1:8787
+export ARTEX_TOKEN=<your operator JWT>          # or ARTEX_PASSWORD=... for password login
+
+# Full coverage of all open areas, possibilities, and attack vectors (no AIM)
+./artex run example.com --wait
+
+# Targeted AIM, print the findings, frontier, and Markdown report at the end
+./artex run https://app.example.com \
+  --aim "Find IDOR in billing endpoints" --wait --report
+
+# Same commands through the local Makefile (uses `go run ./cmd/artex run`)
+make cli TARGET=example.com
+make cli TARGET=example.com WAIT=1 REPORT=1
+make cli TARGET=https://app.example.com AIM="Find IDOR in billing endpoints" WAIT=1
+```
+
+- **Target:** a domain (`example.com`), `IP[:port]`, or full `http(s)://` URL. Bare domains
+  default to `https://`; bare IPs and `localhost` default to `http://`. Flags may appear
+  before or after the target.
+- **No `--aim`:** defaults to coverage mode with the combined `web_api`, `auth_access`, and
+  `recon_surface` risk classes (14 classes) and a goal covering all open areas,
+  possibilities, and attack vectors.
+- **With `--aim`:** defaults to goal mode and carries that objective for the target.
+- **Following a run:** `--wait` polls until the task is done/failed/timed out, printing
+  progress to stderr and a summary to stdout; `--report` adds the Markdown report;
+  `--json` emits machine-readable output; `--dry-run` prints the creation payload without
+  contacting the server.
+- **Credentials:** prefer `ARTEX_TOKEN` or `ARTEX_PASSWORD` (with optional `ARTEX_USERNAME`,
+  default `ARTEX`) over `--token`/`--password`, so secrets do not appear in process
+  listings. Redirects are refused and secrets are redacted from error output.
+
+Requires a running ARTEX server, an initialized operator password/token, and a configured
+LLM. See [docs/CLI.md](docs/CLI.md) for every flag, environment variable, output format,
+and exit code.
 
 ---
 
@@ -1215,7 +1257,8 @@ CGO_ENABLED=0 go build -tags embedui -o artex ./cmd/artex
 
 - Backend: `go run ./cmd/artex` (without `-tags embedui`, the frontend is not embedded)
 - Frontend: `cd web && npm run dev` (`/api` is reverse-proxied to the backend, with hot reload)
-- Tests: `go test ./...`
+- Build the binary: `make build` (creates `./artex`); create a task: `make cli TARGET=example.com [AIM="..."] [WAIT=1] [REPORT=1]`
+- Tests: `go test ./...` or `make test`
 - Reproduce the fast CI checks locally: `./scripts/verify.sh` (add `--full` for `-race` and the static web build; add `--security` for `govulncheck`)
 - Security scan: install `govulncheck` and run `./scripts/verify.sh --security` (CI runs this on every push and pull request)
 - Mock preview (no backend): `cd web && NEXT_PUBLIC_MOCK=1 npm run dev`
