@@ -524,6 +524,12 @@ func printSummary(w io.Writer, s *runSummary) {
 	if o := s.Outcome; o != nil {
 		fmt.Fprintf(w, "Outcome: confirmed %d, open %d, wall %ds, tool calls %d, tokens %d/%d\n",
 			o.Findings.Confirmed, o.Findings.Open, o.WallSeconds, o.ToolCalls, o.Tokens.InputTokens, o.Tokens.OutputTokens)
+		fmt.Fprintf(w, "Outcome detail: total %d, false positive %d, duplicate %d, severity critical %d high %d medium %d low %d, "+
+			"retests reproduced %d fixed %d inconclusive %d, skill misses %d, cache read/write %d/%d\n",
+			o.Findings.Total, o.Findings.FalsePositive, o.Findings.Duplicate,
+			o.Findings.Critical, o.Findings.High, o.Findings.Medium, o.Findings.Low,
+			o.Retests.Reproduced, o.Retests.Fixed, o.Retests.Inconclusive,
+			o.SkillMisses, o.Tokens.CacheReadTokens, o.Tokens.CacheWriteTokens)
 	}
 	if s.Report != "" {
 		fmt.Fprintln(w)

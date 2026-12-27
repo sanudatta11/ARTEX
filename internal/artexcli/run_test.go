@@ -409,9 +409,10 @@ func TestRunWaitSummarizesFindingsFrontierAndReport(t *testing.T) {
 			})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/tasks/7/outcome":
 			writeJSONResponse(w, http.StatusOK, map[string]any{
-				"task_id": 7, "status": "done", "wall_seconds": 42, "tool_calls": 9,
+				"task_id": 7, "status": "done", "wall_seconds": 42, "tool_calls": 9, "skill_misses": 2,
 				"findings": map[string]int{"total": 1, "confirmed": 1, "open": 0, "high": 1},
-				"tokens":   map[string]int{"input_tokens": 100, "output_tokens": 20},
+				"retests":  map[string]int{"reproduced": 1, "fixed": 0, "inconclusive": 0},
+				"tokens":   map[string]int{"input_tokens": 100, "output_tokens": 20, "cache_read_tokens": 30},
 			})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/report":
 			w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
@@ -439,6 +440,8 @@ func TestRunWaitSummarizesFindingsFrontierAndReport(t *testing.T) {
 		"Coverage frontier: 2 open of 10 cells",
 		"injection @ https://example.com/login",
 		"Outcome: confirmed 1, open 0, wall 42s",
+		"Outcome detail: total 1, false positive 0, duplicate 0",
+		"retests reproduced 1 fixed 0 inconclusive 0, skill misses 2, cache read/write 30/0",
 		"--- Report ---",
 		"# Report",
 	} {

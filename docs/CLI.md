@@ -90,6 +90,39 @@ ARTEX_URL=http://127.0.0.1:8787 ARTEX_PASSWORD="$PASSWORD" \
 
 When waiting, progress lines go to stderr; the final summary (or JSON) goes to stdout.
 
+## Start with OpenUncensored and run an attack through Make
+
+OpenUncensored is OpenAI-compatible. Put the key in the environment or in a local
+`.env` file; `make up-openuncensored` maps it to `OPENAI_API_KEY` and sets
+`ARTEX_LLM_PROVIDER=openai`, `ARTEX_LLM_BASE_URL=https://api.openuncensored.com/v1`
+and `ARTEX_LLM_MODEL` (default `deepseek-v4.1-flash-1214-uncensored`). The key is never
+echoed by the Makefile.
+
+```bash
+# Either export it ...
+export OPENUNCENSORED_API_KEY=ou-...     # or OU_API_KEY
+# ... or add OPENUNCENSORED_API_KEY=ou-... to .env
+
+# Start PostgreSQL 16, the backend (:8787), proxy (:8788) and UI (:3000)
+make up-openuncensored
+
+# First start only: open http://localhost:3000/setup, enter the setup token printed
+# on the server console, and set an operator password (at least 12 characters).
+
+# Run a complete attack: waits for the task, then prints findings, coverage frontier,
+# outcome and the Markdown report (progress goes to stderr)
+export ARTEX_PASSWORD='...'              # or ARTEX_TOKEN; ARTEX_USERNAME defaults to ARTEX
+make attack TARGET=example.com
+make attack TARGET=example.com AIM="Find IDOR in billing endpoints"
+make attack TARGET=example.com WAIT=0 REPORT=0   # create only / skip report
+```
+
+`make cli` creates a task without waiting by default (pass `WAIT=1 REPORT=1` to follow
+it); `make attack` always waits and includes the report unless disabled with `WAIT=0` or
+`REPORT=0`. Both read `ARTEX_URL`, `ARTEX_TOKEN`, `ARTEX_USERNAME` and `ARTEX_PASSWORD`
+from the environment or selected `.env` lines (exported values win). Other Make targets:
+`make status`, `make down`, `make help`.
+
 ## Exit codes
 
 | Code | Meaning |

@@ -39,7 +39,7 @@ import {
   isSameFrontierKey,
   MAX_WAIVER_REASON_LEN,
 } from "@/lib/coverage-frontier";
-import { formatBytes, formatShortDateTime, formatTokens } from "@/lib/format";
+import { formatBytes, formatDurationMs, formatShortDateTime, formatTokens } from "@/lib/format";
 import { setVisibleInterval } from "@/lib/polling";
 import { queryKeys } from "@/lib/query/keys";
 import { scopeAddTarget } from "@/lib/scope-approval";
@@ -125,7 +125,7 @@ function StatCard({
 export function OverviewTab({ taskId }: { taskId: string }) {
   const [state, dispatch] = React.useReducer(overviewTabReducer, initialOverviewTabState);
   const { data, rerunning, modelTokens } = state;
-  const { task, stats, intents, findings, coverage, frontier } = data;
+  const { task, stats, intents, findings, coverage, frontier, outcome } = data;
   const { cell: waiveCell, reason: waiveReason } = state.frontierWaive;
   const { pending: waiveBusy, error: waiveErr } = state.requests.frontierWaive;
   // Test scope list + add-form state.
@@ -376,6 +376,16 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           intents: intentsResp,
           findings: findingsResp,
         });
+        // The outcome card and coverage are independent reads; failures stay
+        // non-fatal and the next poll retries them.
+        api
+          .taskOutcome(taskId)
+          .then((outcomeResp) => {
+            if (!cancelled) dispatch({ type: "outcomeLoaded", outcome: outcomeResp });
+          })
+          .catch(() => {
+            // Transient outcome failure is retried by the next poll.
+          });
         // coverage is independent + may 503 when no asset store — fetch separately so
         // its failure never blocks the others. GET /tasks/{id}/coverage already embeds
         // `frontier` in coverage mode; only fall back to /coverage/frontier if absent.
@@ -475,6 +485,102 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           </div>
         </CardContent>
       </Card>
+      {/* Outcome card: server-computed production and cost baseline for this task. */}
+      {outcome && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <ShieldCheckIcon className="size-4 text-emerald-500" /> {t("Outcome")}
+              <StatusBadge domain="task" value={outcome.status} dot className="ms-1" />
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div>
+              <div className="text-xs font-medium text-muted-foreground">{t("Findings")}</div>
+              <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm tabular-nums">
+                <span>
+                  {t("Total findings")} <span className="font-semibold">{outcome.findings.total}</span>
+                </span>
+                <span>
+                  {t("Confirmed")} <span className="font-semibold text-red-600">{outcome.findings.confirmed}</span>
+                </span>
+                <span>
+                  {t("Open")} <span className="font-semibold text-amber-600">{outcome.findings.open}</span>
+                </span>
+                <span>
+                  {t("False positive")} <span className="font-semibold">{outcome.findings.false_positive}</span>
+                </span>
+                <span>
+                  {t("Duplicate")} <span className="font-semibold">{outcome.findings.duplicate}</span>
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2.5">
+                {(["critical", "high", "medium", "low"] as const).map((severity) => (
+                  <span key={severity} className="inline-flex items-center gap-1 text-xs">
+                    <StatusBadge domain="severity" value={severity} dot />
+                    <span className="font-semibold tabular-nums">{outcome.findings[severity]}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs font-medium text-muted-foreground">{t("Retests")}</div>
+              <div className="mt-1 flex flex-col gap-1 text-sm tabular-nums">
+                <span className="flex justify-between gap-2">
+                  <span className="text-muted-foreground">{t("Reproduced")}</span>
+                  <span className="font-semibold">{outcome.retests.reproduced}</span>
+                </span>
+                <span className="flex justify-between gap-2">
+                  <span className="text-muted-foreground">{t("Fixed")}</span>
+                  <span className="font-semibold">{outcome.retests.fixed}</span>
+                </span>
+                <span className="flex justify-between gap-2">
+                  <span className="text-muted-foreground">{t("Inconclusive")}</span>
+                  <span className="font-semibold">{outcome.retests.inconclusive}</span>
+                </span>
+              </div>
+            </div>
+            <div>
+              <div className="text-xs font-medium text-muted-foreground">{t("Activity")}</div>
+              <div className="mt-1 flex flex-col gap-1 text-sm tabular-nums">
+                <span className="flex justify-between gap-2">
+                  <span className="text-muted-foreground">{t("Duration")}</span>
+                  <span className="font-semibold">{formatDurationMs(outcome.wall_seconds * 1000)}</span>
+                </span>
+                <span className="flex justify-between gap-2">
+                  <span className="text-muted-foreground">{t("Tool calls")}</span>
+                  <span className="font-semibold">{outcome.tool_calls}</span>
+                </span>
+                <span className="flex justify-between gap-2">
+                  <span className="text-muted-foreground">{t("Skill misses")}</span>
+                  <span className="font-semibold">{outcome.skill_misses}</span>
+                </span>
+              </div>
+            </div>
+            <div>
+              <div className="text-xs font-medium text-muted-foreground">{t("Tokens")}</div>
+              <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-sm tabular-nums">
+                <span>
+                  <span className="text-muted-foreground">{t("Input")} </span>
+                  <span className="font-semibold">{formatTokens(outcome.tokens.input_tokens)}</span>
+                </span>
+                <span>
+                  <span className="text-muted-foreground">{t("Output")} </span>
+                  <span className="font-semibold">{formatTokens(outcome.tokens.output_tokens)}</span>
+                </span>
+                <span>
+                  <span className="text-muted-foreground">{t("Cache read")} </span>
+                  <span className="font-semibold">{formatTokens(outcome.tokens.cache_read_tokens)}</span>
+                </span>
+                <span>
+                  <span className="text-muted-foreground">{t("Cache write")} </span>
+                  <span className="font-semibold">{formatTokens(outcome.tokens.cache_write_tokens)}</span>
+                </span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
       {/* Goal management: view/add/edit/delete this task's exploration goals. Adds and edits notify the planner and revive the task;
           deletes only notify the planner (no revival). A goal = a final deliverable/verifiable outcome, not an attack step or recon action. */}
       <Card>

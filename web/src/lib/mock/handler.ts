@@ -30,6 +30,7 @@ import type {
   TaskAssetScopeMutation,
   TaskCategory,
   TaskLLMResolution,
+  TaskOutcome,
   TaskScopeRow,
   TaskTemplate,
   TrafficEvidenceRole,
@@ -1584,6 +1585,43 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   }
 
   // ── Coverage / coverage graph / asset links (per task) ──
+  if (seg[0] === "tasks" && seg[2] === "outcome" && seg.length === 3 && m === "GET") {
+    const task = mockTasks.find((item) => item.id === seg[1]);
+    if (!task) throw new Error("task not found");
+    const taskFindings = mockFindings.filter((finding) => finding.task_id === task.id);
+    const confirmed = taskFindings.filter((finding) => ["confirmed", "resolved", "fixed"].includes(finding.status));
+    const countConfirmed = (severity: string) => confirmed.filter((finding) => finding.severity === severity).length;
+    const tokens = task.tokens ?? { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 };
+    const end = task.completed_unix || task.last_activity_unix || Math.floor(Date.now() / 1000);
+    const outcome: TaskOutcome = {
+      task_id: mockTaskAssetID(task.id) ?? (Number(task.id) || 0),
+      status: task.status,
+      category_id: task.category_id ?? 0,
+      company_id: task.company_ids?.[0] ?? 0,
+      findings: {
+        total: taskFindings.length,
+        confirmed: confirmed.length,
+        open: taskFindings.filter((finding) => ["pending", "in_progress"].includes(finding.status)).length,
+        false_positive: taskFindings.filter((finding) => finding.status === "false_positive").length,
+        duplicate: taskFindings.filter((finding) => finding.status === "duplicate").length,
+        critical: countConfirmed("critical"),
+        high: countConfirmed("high"),
+        medium: countConfirmed("medium"),
+        low: countConfirmed("low"),
+      },
+      retests: { reproduced: 0, fixed: 0, inconclusive: 0 },
+      tokens: {
+        input_tokens: tokens.input_tokens,
+        output_tokens: tokens.output_tokens,
+        cache_read_tokens: tokens.cache_read_tokens,
+        cache_write_tokens: tokens.cache_write_tokens,
+      },
+      tool_calls: taskFindings.length * 6,
+      skill_misses: 0,
+      wall_seconds: Math.max(0, end - (task.created_unix ?? end)),
+    };
+    return outcome;
+  }
   if (seg[0] === "tasks" && seg[2] === "coverage" && seg.length === 3) return D.coverage;
   if (seg[0] === "tasks" && seg[2] === "coverage" && seg[3] === "frontier" && seg.length === 4) {
     return {

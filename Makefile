@@ -1,4 +1,4 @@
-.PHONY: help up down status build test cli
+.PHONY: help pg-up up up-openuncensored down status build test cli attack
 
 PG_SERVICE ?= postgresql@16
 PG_BIN     ?= /opt/homebrew/opt/$(PG_SERVICE)/bin
@@ -13,25 +13,62 @@ WAIT       ?=
 REPORT     ?=
 CLI_ARGS   ?=
 
+# Local .env file read for selected keys (never sourced/evaluated). Existing
+# environment variables take precedence over values in this file.
+ARTEX_ENV_FILE ?= .env
+ENV_HELPER     := scripts/make-env.sh
+
+# OpenUncensored (OpenAI-compatible) defaults for `make up-openuncensored`.
+OPENUNCENSORED_BASE_URL ?= https://api.openuncensored.com/v1
+OPENUNCENSORED_MODEL    ?= deepseek-v4.1-flash-1214-uncensored
+
 help:
 	@echo "ARTEX local dev commands:"
-	@echo "  make up                        Start PostgreSQL 16 and ARTEX dev stack (backend :8787, proxy :8788, UI :3000)"
-	@echo "  make down                      Stop ARTEX dev stack and PostgreSQL 16"
-	@echo "  make status                    Check PostgreSQL and ARTEX port status"
-	@echo "  make build                     Build the artex binary (without embedded UI)"
-	@echo "  make test                      Run Go tests"
-	@echo "  make cli TARGET=example.com    Create a task from the CLI against ARTEX_URL (:8787)"
-	@echo "                                 optional: AIM=\"...\" WAIT=1 REPORT=1 CLI_ARGS=\"--json\""
+	@echo "  make up                          Start PostgreSQL 16 + ARTEX dev stack (backend :8787, proxy :8788, UI :3000)"
+	@echo "  make up-openuncensored           Start the stack with OpenUncensored (needs OPENUNCENSORED_API_KEY or OU_API_KEY)"
+	@echo "                                   optional: OPENUNCENSORED_MODEL=... OPENUNCENSORED_BASE_URL=..."
+	@echo "  make attack TARGET=example.com   Run a complete attack (wait, findings, frontier, outcome, report)"
+	@echo "                                   optional: AIM=\"...\" WAIT=0 REPORT=0 CLI_ARGS=\"--json\" ARTEX_PASSWORD=..."
+	@echo "  make down                        Stop ARTEX dev stack and PostgreSQL 16"
+	@echo "  make status                      Check PostgreSQL, backend, proxy, and UI ports"
+	@echo "  make build                       Build the artex binary (without embedded UI)"
+	@echo "  make test                        Run Go tests"
+	@echo "  make cli TARGET=example.com      Create a task from the CLI (optional: AIM, WAIT=1, REPORT=1, CLI_ARGS)"
+	@echo "  Auth env: ARTEX_URL, ARTEX_TOKEN or ARTEX_USERNAME/ARTEX_PASSWORD"
+	@echo "  Selected keys are also read from $(ARTEX_ENV_FILE); exported env vars win."
 
-up:
+pg-up:
 	@echo "[artex] Starting $(PG_SERVICE)..."
 	@brew services start $(PG_SERVICE) >/dev/null
 	@until $(PG_BIN)/pg_isready -h $(PG_HOST) -p $(PG_PORT) >/dev/null 2>&1; do \
 		sleep 0.5; \
 	done
 	@echo "[artex] PostgreSQL ready on $(PG_HOST):$(PG_PORT)"
+
+up: pg-up
 	@echo "[artex] Starting backend (:8787), proxy (:8788), frontend (http://localhost:3000)..."
 	@ARTEX_ALLOW_UNISOLATED=1 bash dev.sh
+
+up-openuncensored: pg-up
+	@set -eu; \
+	export ARTEX_ENV_FILE="$(ARTEX_ENV_FILE)"; \
+	. $(ENV_HELPER); \
+	artex_load_dotenv_keys OPENUNCENSORED_API_KEY OU_API_KEY OPENUNCENSORED_MODEL OPENUNCENSORED_BASE_URL ARTEX_LLM_MODEL; \
+	key="$${OPENUNCENSORED_API_KEY:-$${OU_API_KEY:-}}"; \
+	if [ -z "$$key" ]; then \
+		echo "error: OpenUncensored API key is required. Export OPENUNCENSORED_API_KEY (or OU_API_KEY), or add it to $(ARTEX_ENV_FILE)." >&2; \
+		exit 2; \
+	fi; \
+	base="$${OPENUNCENSORED_BASE_URL:-$(OPENUNCENSORED_BASE_URL)}"; \
+	model="$${ARTEX_LLM_MODEL:-$${OPENUNCENSORED_MODEL:-$(OPENUNCENSORED_MODEL)}}"; \
+	export OPENAI_API_KEY="$$key"; \
+	export ARTEX_LLM_PROVIDER=openai; \
+	export ARTEX_LLM_BASE_URL="$$base"; \
+	export ARTEX_LLM_MODEL="$$model"; \
+	export ARTEX_ALLOW_UNISOLATED=1; \
+	echo "[artex] OpenUncensored LLM: provider=openai base=$$ARTEX_LLM_BASE_URL model=$$ARTEX_LLM_MODEL (key configured)"; \
+	echo "[artex] Starting backend (:8787), proxy (:8788), frontend (http://localhost:3000)..."; \
+	bash dev.sh
 
 down:
 	@echo "[artex] Stopping ARTEX dev stack..."
@@ -59,8 +96,30 @@ cli:
 		echo "usage: make cli TARGET=<domain|ip|url> [AIM=\"...\"] [WAIT=1] [REPORT=1] [CLI_ARGS=\"...\"]"; \
 		exit 2; \
 	fi
-	@ARTEX_URL="$(ARTEX_URL)" go run ./cmd/artex run "$(TARGET)" \
+	@set -eu; \
+	export ARTEX_ENV_FILE="$(ARTEX_ENV_FILE)"; \
+	. $(ENV_HELPER); \
+	artex_load_dotenv_keys ARTEX_URL ARTEX_TOKEN ARTEX_USERNAME ARTEX_PASSWORD; \
+	url="$${ARTEX_URL:-$(ARTEX_URL)}"; \
+	ARTEX_URL="$$url" go run ./cmd/artex run "$(TARGET)" \
 		$(if $(AIM),--aim "$(AIM)") \
-		$(if $(WAIT),--wait) \
-		$(if $(REPORT),--report) \
+		$(if $(filter-out 0 false no off,$(WAIT)),--wait) \
+		$(if $(filter-out 0 false no off,$(REPORT)),--report) \
+		$(CLI_ARGS)
+
+attack:
+	@if [ -z "$(TARGET)" ]; then \
+		echo "usage: make attack TARGET=<domain|ip|url> [AIM=\"...\"] [WAIT=0] [REPORT=0] [CLI_ARGS=\"...\"]"; \
+		exit 2; \
+	fi
+	@set -eu; \
+	export ARTEX_ENV_FILE="$(ARTEX_ENV_FILE)"; \
+	. $(ENV_HELPER); \
+	artex_load_dotenv_keys ARTEX_URL ARTEX_TOKEN ARTEX_USERNAME ARTEX_PASSWORD; \
+	url="$${ARTEX_URL:-$(ARTEX_URL)}"; \
+	echo "[artex] Starting attack against $(TARGET) (progress on stderr; summary and report on stdout)..."; \
+	ARTEX_URL="$$url" go run ./cmd/artex run "$(TARGET)" \
+		$(if $(AIM),--aim "$(AIM)") \
+		$(if $(filter 0 false no off,$(WAIT)),,--wait) \
+		$(if $(filter 0 false no off,$(REPORT)),,--report) \
 		$(CLI_ARGS)

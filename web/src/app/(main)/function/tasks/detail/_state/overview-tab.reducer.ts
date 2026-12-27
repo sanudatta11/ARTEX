@@ -17,6 +17,7 @@ import type {
   TaskConstraint,
   TaskGoal,
   TaskNode,
+  TaskOutcome,
   TaskScopeRow,
 } from "@/lib/types";
 
@@ -40,6 +41,7 @@ export type OverviewData = {
   findings: Finding[];
   coverage: TaskCoverage | null;
   frontier: CoverageFrontierReport | null;
+  outcome: TaskOutcome | null;
 };
 
 export type FrontierWaiveEditor = {
@@ -94,6 +96,7 @@ export type OverviewTabAction =
   | { type: "overviewLoaded"; task: Task; stats: Stats; intents: TaskNode[]; findings: Finding[] }
   | { type: "coverageLoaded"; coverage: TaskCoverage }
   | { type: "frontierLoaded"; frontier: CoverageFrontierReport | null }
+  | { type: "outcomeLoaded"; outcome: TaskOutcome }
   | { type: "frontierWaiveOpened"; cell: FrontierCell }
   | { type: "frontierWaiveReasonChanged"; reason: string }
   | { type: "frontierWaiveClosed" }
@@ -129,7 +132,7 @@ const closedConstraintEditor: ConstraintEditor = { id: null, text: "", kind: "de
 const closedFrontierWaive: FrontierWaiveEditor = { cell: null, reason: "" };
 
 export const initialOverviewTabState: OverviewTabState = {
-  data: { task: null, stats: null, intents: [], findings: [], coverage: null, frontier: null },
+  data: { task: null, stats: null, intents: [], findings: [], coverage: null, frontier: null, outcome: null },
   rerunning: new Set(),
   scope: { rows: [], form: { kind: "root_domain", value: "" } },
   modelTokens: [],
@@ -159,6 +162,8 @@ export function overviewTabReducer(state: OverviewTabState, action: OverviewTabA
       return { ...state, data: { ...state.data, coverage: action.coverage } };
     case "frontierLoaded":
       return { ...state, data: { ...state.data, frontier: action.frontier } };
+    case "outcomeLoaded":
+      return { ...state, data: { ...state.data, outcome: action.outcome } };
     case "frontierWaiveOpened":
       return {
         ...state,

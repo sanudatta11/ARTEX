@@ -103,7 +103,21 @@ export ARTEX_TOKEN=<your operator JWT>          # or ARTEX_PASSWORD=... for pass
 make cli TARGET=example.com
 make cli TARGET=example.com WAIT=1 REPORT=1
 make cli TARGET=https://app.example.com AIM="Find IDOR in billing endpoints" WAIT=1
+
+# Start the local stack with OpenUncensored, then run a full attack end-to-end
+export OPENUNCENSORED_API_KEY=ou-...             # or put it in .env (OU_API_KEY also works)
+make up-openuncensored
+export ARTEX_PASSWORD=...                        # or ARTEX_TOKEN
+make attack TARGET=example.com                   # waits, then prints findings/frontier/outcome/report
+make attack TARGET=example.com AIM="Find IDOR in billing endpoints"
 ```
+
+`make up-openuncensored` starts PostgreSQL 16 plus backend `:8787`, proxy `:8788` and
+UI `:3000`, configuring OpenUncensored (`https://api.openuncensored.com/v1`, model
+`deepseek-v4.1-flash-1214-uncensored`) without printing the key. On first start, open
+`/setup` and enter the setup token from the server console to set the operator password.
+`make attack` defaults to `WAIT` and `REPORT` on (`WAIT=0`/`REPORT=0` disable them);
+`make cli` creates without waiting unless `WAIT=1`.
 
 - **Target:** a domain (`example.com`), `IP[:port]`, or full `http(s)://` URL. Bare domains
   default to `https://`; bare IPs and `localhost` default to `http://`. Flags may appear
@@ -1252,7 +1266,7 @@ CGO_ENABLED=0 go build -tags embedui -o artex ./cmd/artex
 ## Development
 
 ```bash
-./dev.sh    # backend(:8787) + traffic proxy(:8788) + frontend next dev(:5173) → http://localhost:5173
+./dev.sh    # backend(:8787) + traffic proxy(:8788) + frontend next dev(:3000) → http://localhost:3000
 ```
 
 - Backend: `go run ./cmd/artex` (without `-tags embedui`, the frontend is not embedded)

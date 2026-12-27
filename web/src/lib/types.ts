@@ -950,6 +950,44 @@ export interface ModelTokenStat {
   cache_write_tokens: number;
 }
 
+export interface TaskOutcomeFindings {
+  total: number;
+  confirmed: number;
+  open: number;
+  false_positive: number;
+  duplicate: number;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+}
+
+export interface TaskOutcomeRetests {
+  reproduced: number;
+  fixed: number;
+  inconclusive: number;
+}
+
+export interface TaskOutcomeTokens {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+}
+
+export interface TaskOutcome {
+  task_id: number;
+  status: string;
+  category_id: number;
+  company_id: number;
+  findings: TaskOutcomeFindings;
+  retests: TaskOutcomeRetests;
+  tokens: TaskOutcomeTokens;
+  tool_calls: number;
+  skill_misses: number;
+  wall_seconds: number;
+}
+
 export interface Session {
   id: string;
   role: SessionRole;

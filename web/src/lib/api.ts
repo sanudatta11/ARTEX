@@ -121,6 +121,7 @@ import type {
   TaskGoal,
   TaskLLMResolutions,
   TaskNode,
+  TaskOutcome,
   TaskScopeRow,
   TaskTemplate,
   TokenTotal,
@@ -616,6 +617,8 @@ export const api = {
   // Active-SLAM coverage frontier (coverage mode): state counts + top uncovered cells.
   taskCoverageFrontier: (id: string, limit = 50) =>
     get<CoverageFrontierReport>(`/tasks/${encodeURIComponent(id)}/coverage/frontier?limit=${limit}`),
+  // Task outcome card: finding disposition, retests, tokens, tool calls, wall time.
+  taskOutcome: (id: string) => get<TaskOutcome>(`/tasks/${encodeURIComponent(id)}/outcome`),
   // Operator waiver for open coverage frontier cells (requires a non-empty reason).
   waiveTaskCoverageFrontier: (id: string, cells: FrontierKey[], reason: string) =>
     post<{ waived: number; frontier: CoverageFrontierReport }>(`/tasks/${encodeURIComponent(id)}/coverage/waive`, {

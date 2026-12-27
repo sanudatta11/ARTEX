@@ -101,6 +101,12 @@ type outcomeFindings struct {
 	Low           int `json:"low"`
 }
 
+type outcomeRetests struct {
+	Reproduced   int `json:"reproduced"`
+	Fixed        int `json:"fixed"`
+	Inconclusive int `json:"inconclusive"`
+}
+
 type outcomeTokens struct {
 	InputTokens      int `json:"input_tokens"`
 	OutputTokens     int `json:"output_tokens"`
@@ -111,7 +117,10 @@ type outcomeTokens struct {
 type outcomeReport struct {
 	TaskID      int64           `json:"task_id"`
 	Status      string          `json:"status"`
+	CategoryID  int64           `json:"category_id"`
+	CompanyID   int64           `json:"company_id"`
 	Findings    outcomeFindings `json:"findings"`
+	Retests     outcomeRetests  `json:"retests"`
 	Tokens      outcomeTokens   `json:"tokens"`
 	ToolCalls   int             `json:"tool_calls"`
 	SkillMisses int             `json:"skill_misses"`
