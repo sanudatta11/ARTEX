@@ -53,6 +53,7 @@ selects a coverage profile; it is only valid in coverage mode. `broad` is the de
 | `--provider <list>` | LLM provider preset(s) or saved profile name(s), comma-separated (`openuncensored`/`ou`, `aimlapi`/`aiml`). Reuses existing profiles or auto-creates missing presets from env vars. |
 | `--model <id>` | Optional model override when using a single `--provider`. |
 | `--rotate` | Enable multi-LLM worker rotation (automatically enabled when multiple `--provider` values are supplied). |
+| `--env-file <path>` | Load allowlisted ARTEX and LLM keys from a `.env` file without evaluating shell code (default: `ARTEX_ENV_FILE` or `./.env` if present; exported env vars always win). |
 | `-i`, `--interactive` | Guided interactive prompt for target, AIM/goal, provider preset, wait/report, `--fail-on`, and `--sarif-out` (also activates automatically with no target on a TTY). |
 | `--dry-run` | Print the task creation JSON payload without contacting the server. |
 | `--url <url>` | ARTEX server URL (default `http://127.0.0.1:8787` or `ARTEX_URL`). |

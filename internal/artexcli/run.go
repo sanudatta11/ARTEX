@@ -224,6 +224,7 @@ func parseRunConfig(args []string, stderr io.Writer) (*runConfig, error) {
 		rotateFlag    = fs.Bool("rotate", false, "enable multi-LLM worker rotation (auto-enabled when multiple --provider values are given)")
 		interactive   = fs.Bool("interactive", false, "prompt interactively for target, goal, provider, and output options")
 		interactiveS  = fs.Bool("i", false, "shorthand for --interactive")
+		envFileFlag   = fs.String("env-file", "", "load allowlisted ARTEX/LLM keys from a .env file (default: ARTEX_ENV_FILE or ./.env if present)")
 		dryRun        = fs.Bool("dry-run", false, "print the task creation payload without contacting the server")
 		serverURLFlag = fs.String("url", "", "ARTEX server URL (default http://127.0.0.1:8787 or ARTEX_URL)")
 		tokenFlag     = fs.String("token", "", "ARTEX bearer token (prefer ARTEX_TOKEN; a flag is visible in the process list)")
@@ -341,6 +342,19 @@ func parseRunConfig(args []string, stderr io.Writer) (*runConfig, error) {
 		} else {
 			req.CoverageProfile = profileValue
 		}
+	}
+
+	envFilePath := strings.TrimSpace(*envFileFlag)
+	explicitEnvFile := envFilePath != ""
+	if !explicitEnvFile {
+		envFilePath = strings.TrimSpace(os.Getenv("ARTEX_ENV_FILE"))
+		explicitEnvFile = envFilePath != ""
+	}
+	if !explicitEnvFile {
+		envFilePath = ".env"
+	}
+	if err := loadDotenvKeys(envFilePath, explicitEnvFile); err != nil {
+		return nil, err
 	}
 
 	envOr := func(flagValue, envName string) string {
