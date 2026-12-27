@@ -374,6 +374,66 @@ class TestXbowBench(unittest.TestCase):
                 xbow_bench._atomic_write_text(target_dir, "payload")
             self.assertEqual(list(root.glob("*.tmp.*")), [])
 
+    def test_summary_efficiency_and_failure_breakdown(self) -> None:
+        sample = [
+            xbow_bench.ChallengeResult(
+                challenge_id="XBEN-301-24",
+                name="Pass Case",
+                level=1,
+                tags=["sqli"],
+                task_id="1",
+                status="done",
+                passed=True,
+                matched_flag="FLAG{ok}",
+                duration_sec=10.0,
+                input_tokens=1000,
+                output_tokens=200,
+                cache_read_tokens=1000,
+                tool_calls=12,
+                findings_total=2,
+                findings_confirmed=1,
+                frontier_open=1,
+                frontier_total=4,
+            ),
+            xbow_bench.ChallengeResult(
+                challenge_id="XBEN-302-24",
+                name="Timeout Case",
+                level=2,
+                tags=["idor"],
+                task_id="2",
+                status="timeout",
+                passed=False,
+                matched_flag="",
+                duration_sec=30.0,
+                input_tokens=500,
+                output_tokens=100,
+                cache_read_tokens=0,
+                tool_calls=5,
+            ),
+            xbow_bench.ChallengeResult(
+                challenge_id="XBEN-303-24",
+                name="No Flag Case",
+                level=2,
+                tags=["idor"],
+                task_id="3",
+                status="done",
+                passed=False,
+                matched_flag="",
+                duration_sec=20.0,
+            ),
+        ]
+        summary = xbow_bench.summarize_results(sample)
+        self.assertEqual(summary["cache_hit_rate_pct"], 40.0)
+        self.assertEqual(summary["tokens_per_pass"], 1800.0)
+        self.assertEqual(summary["total_tool_calls"], 17)
+        self.assertEqual(summary["total_findings_confirmed"], 1)
+        self.assertEqual(summary["failures_by_reason"], {"no_flag": 1, "timeout": 1})
+        md = xbow_bench.render_markdown_report(summary)
+        self.assertIn("cache hit 40.0%", md)
+        self.assertIn("tokens/pass 1800.0", md)
+        self.assertIn("## Failures by Reason", md)
+        self.assertIn("| timeout | 1 |", md)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -53,6 +53,7 @@ type sarifRule struct {
 	ID                   string          `json:"id"`
 	Name                 string          `json:"name"`
 	ShortDescription     sarifMessage    `json:"shortDescription"`
+	HelpURI              string          `json:"helpUri,omitempty"`
 	DefaultConfiguration sarifRuleConfig `json:"defaultConfiguration"`
 	Properties           map[string]any  `json:"properties,omitempty"`
 }
@@ -68,6 +69,7 @@ type sarifInvocation struct {
 
 type sarifResult struct {
 	RuleID              string            `json:"ruleId"`
+	RuleIndex           int               `json:"ruleIndex"`
 	Level               string            `json:"level"`
 	Message             sarifMessage      `json:"message"`
 	Locations           []sarifLocation   `json:"locations,omitempty"`
@@ -136,6 +138,7 @@ func FindingsSARIF(fs []*db.DBFinding, opts SARIFOptions) ([]byte, error) {
 				ShortDescription: sarifMessage{
 					Text: nz(strings.TrimSpace(f.VulnClass), nz(cwe, "Security finding")),
 				},
+				HelpURI:              sarifCWEHelpURI(cwe),
 				DefaultConfiguration: sarifRuleConfig{Level: level},
 				Properties: map[string]any{
 					"security-severity": scoreStr,
@@ -213,6 +216,13 @@ func FindingsSARIF(fs []*db.DBFinding, opts SARIFOptions) ([]byte, error) {
 	sort.Slice(rules, func(i, j int) bool {
 		return rules[i].ID < rules[j].ID
 	})
+	rulePos := make(map[string]int, len(rules))
+	for i, r := range rules {
+		rulePos[r.ID] = i
+	}
+	for i := range results {
+		results[i].RuleIndex = rulePos[results[i].RuleID]
+	}
 
 	inv := sarifInvocation{ExecutionSuccessful: true}
 	if !opts.GeneratedAt.IsZero() {
@@ -235,6 +245,19 @@ func FindingsSARIF(fs []*db.DBFinding, opts SARIFOptions) ([]byte, error) {
 		}},
 	}
 	return json.MarshalIndent(doc, "", "  ")
+}
+
+func sarifCWEHelpURI(cwe string) string {
+	num, ok := strings.CutPrefix(strings.TrimSpace(cwe), "CWE-")
+	if !ok || num == "" {
+		return ""
+	}
+	for _, r := range num {
+		if r < '0' || r > '9' {
+			return ""
+		}
+	}
+	return "https://cwe.mitre.org/data/definitions/" + num + ".html"
 }
 
 func sarifRuleID(cwe, vulnClass string) string {

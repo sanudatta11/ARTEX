@@ -3512,7 +3512,10 @@ func (s *Server) findingsExport(w http.ResponseWriter, r *http.Request) {
 		setDownload("text/csv; charset=utf-8", "findings-"+stamp+".csv")
 		_, _ = w.Write(report.FindingsCSV(fs))
 	case "sarif":
-		raw, err := report.FindingsSARIF(fs, report.SARIFOptions{GeneratedAt: now})
+		raw, err := report.FindingsSARIF(fs, report.SARIFOptions{
+			ToolVersion: BuildVersion,
+			GeneratedAt: now,
+		})
 		if err != nil {
 			writeErr(w, 500, err.Error())
 			return

@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -675,6 +677,57 @@ func TestRunFailOnThresholdAndInvalidValue(t *testing.T) {
 	}
 	if !strings.Contains(stderr, "policy gate failed") {
 		t.Errorf("stderr missing policy gate message: %s", stderr)
+	}
+}
+
+func TestRunSarifOutWritesFileEvenWhenFailOnTrips(t *testing.T) {
+	clearARTEXEnv(t)
+	var gotQuery string
+	sarifPayload := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"ARTEX","rules":[]}},"results":[]}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/tasks":
+			writeJSONResponse(w, http.StatusCreated, map[string]any{"id": "42", "status": "created"})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/tasks/42":
+			writeJSONResponse(w, http.StatusOK, map[string]any{"id": "42", "status": "done"})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/exploration/findings":
+			writeJSONResponse(w, http.StatusOK, []findingDTO{{ID: "9", Name: "SQLi", Severity: "high", Status: "confirmed"}})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/tasks/42/coverage/frontier":
+			writeJSONResponse(w, http.StatusOK, map[string]any{"counts_by_state": map[string]int{}, "top_uncovered": []any{}})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/tasks/42/outcome":
+			writeJSONResponse(w, http.StatusOK, map[string]any{"task_id": 42, "status": "done"})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/exploration/findings/export":
+			gotQuery = r.URL.RawQuery
+			w.Header().Set("Content-Type", "application/sarif+json; charset=utf-8")
+			_, _ = io.WriteString(w, sarifPayload)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	outPath := filepath.Join(t.TempDir(), "nested", "results.sarif")
+	code, _, stderr := runCLI(t, "example.com", "--url", srv.URL, "--token", "tok",
+		"--fail-on", "high", "--sarif-out", outPath, "--poll", "1ms")
+	if code != 3 {
+		t.Fatalf("exit code = %d, want 3; stderr=%s", code, stderr)
+	}
+	if !strings.Contains(gotQuery, "format=sarif") || !strings.Contains(gotQuery, "task_id=42") {
+		t.Fatalf("unexpected export query: %q", gotQuery)
+	}
+	gotBytes, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatalf("read SARIF output: %v", err)
+	}
+	if string(gotBytes) != sarifPayload {
+		t.Fatalf("SARIF content = %q, want %q", string(gotBytes), sarifPayload)
+	}
+	info, err := os.Stat(outPath)
+	if err != nil {
+		t.Fatalf("stat SARIF output: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("SARIF file mode = %o, want 0600", perm)
 	}
 }
 

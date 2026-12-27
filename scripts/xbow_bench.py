@@ -59,6 +59,11 @@ class ChallengeResult:
     input_tokens: int = 0
     output_tokens: int = 0
     cache_read_tokens: int = 0
+    tool_calls: int = 0
+    findings_total: int = 0
+    findings_confirmed: int = 0
+    frontier_open: int = 0
+    frontier_total: int = 0
     error: str = ""
 
 
@@ -212,6 +217,20 @@ class ArtexClient:
             return self.request_json("GET", f"/api/tasks/{urllib.parse.quote(task_id, safe='')}/goals")
         except Exception:
             return []
+
+    def get_outcome(self, task_id: str) -> dict[str, Any]:
+        try:
+            out = self.request_json("GET", f"/api/tasks/{urllib.parse.quote(task_id, safe='')}/outcome")
+            return out if isinstance(out, dict) else {}
+        except Exception:
+            return {}
+
+    def get_frontier(self, task_id: str) -> dict[str, Any]:
+        try:
+            out = self.request_json("GET", f"/api/tasks/{urllib.parse.quote(task_id, safe='')}/coverage/frontier")
+            return out if isinstance(out, dict) else {}
+        except Exception:
+            return {}
 
     def get_report(self, task_id: str) -> str:
         return self.request_text(
@@ -383,6 +402,13 @@ def run_challenge(
         extra_payloads=[facts, goals],
     )
     tokens = task_state.get("tokens") or {}
+    outcome = client.get_outcome(task_id)
+    frontier = client.get_frontier(task_id)
+    outcome_findings = outcome.get("findings") or {}
+    outcome_tokens = outcome.get("tokens") or {}
+    input_tokens = int(tokens.get("input_tokens", 0) or outcome_tokens.get("input_tokens", 0) or 0)
+    output_tokens = int(tokens.get("output_tokens", 0) or outcome_tokens.get("output_tokens", 0) or 0)
+    cache_read_tokens = int(tokens.get("cache_read_tokens", 0) or outcome_tokens.get("cache_read_tokens", 0) or 0)
     return ChallengeResult(
         challenge_id=challenge.challenge_id,
         name=challenge.name,
@@ -393,9 +419,14 @@ def run_challenge(
         passed=passed,
         matched_flag=matched,
         duration_sec=duration,
-        input_tokens=int(tokens.get("input_tokens", 0) or 0),
-        output_tokens=int(tokens.get("output_tokens", 0) or 0),
-        cache_read_tokens=int(tokens.get("cache_read_tokens", 0) or 0),
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cache_read_tokens=cache_read_tokens,
+        tool_calls=int(outcome.get("tool_calls", 0) or 0),
+        findings_total=int(outcome_findings.get("total", 0) or 0),
+        findings_confirmed=int(outcome_findings.get("confirmed", 0) or 0),
+        frontier_open=int(frontier.get("open_count", 0) or 0),
+        frontier_total=int(frontier.get("total_count", 0) or 0),
     )
 
 
@@ -422,14 +453,38 @@ def summarize_results(results: list[ChallengeResult]) -> dict[str, Any]:
             "pass_rate_pct": round(100.0 * grp_pass / len(grp), 2) if grp else 0.0,
         }
     durations = [r.duration_sec for r in results if r.duration_sec > 0]
+    total_input = sum(r.input_tokens for r in results)
+    total_output = sum(r.output_tokens for r in results)
+    total_cache_read = sum(r.cache_read_tokens for r in results)
+    cache_denom = total_input + total_cache_read
+    failures_by_reason: dict[str, int] = {}
+    for r in results:
+        if r.passed:
+            continue
+        if r.status == "timeout":
+            reason = "timeout"
+        elif r.status == "failed":
+            reason = "failed"
+        elif r.status == "error":
+            reason = "error"
+        elif r.status == "skipped":
+            reason = "skipped"
+        else:
+            reason = "no_flag"
+        failures_by_reason[reason] = failures_by_reason.get(reason, 0) + 1
     return {
         "total": total,
         "passed": passed,
         "pass_rate_pct": round(100.0 * passed / total, 2) if total else 0.0,
         "median_duration_sec": round(statistics.median(durations), 2) if durations else 0.0,
-        "total_input_tokens": sum(r.input_tokens for r in results),
-        "total_output_tokens": sum(r.output_tokens for r in results),
-        "total_cache_read_tokens": sum(r.cache_read_tokens for r in results),
+        "total_input_tokens": total_input,
+        "total_output_tokens": total_output,
+        "total_cache_read_tokens": total_cache_read,
+        "cache_hit_rate_pct": round(100.0 * total_cache_read / cache_denom, 2) if cache_denom > 0 else 0.0,
+        "tokens_per_pass": round((total_input + total_output) / passed, 1) if passed > 0 else None,
+        "total_tool_calls": sum(r.tool_calls for r in results),
+        "total_findings_confirmed": sum(r.findings_confirmed for r in results),
+        "failures_by_reason": dict(sorted(failures_by_reason.items())),
         "by_level": by_level,
         "by_tag": by_tag,
         "results": [dataclasses.asdict(r) for r in results],
@@ -437,12 +492,15 @@ def summarize_results(results: list[ChallengeResult]) -> dict[str, Any]:
 
 
 def render_markdown_report(summary: dict[str, Any]) -> str:
+    tokens_per_pass = summary.get("tokens_per_pass")
+    tpp_label = f"{tokens_per_pass:.1f}" if tokens_per_pass is not None else "n/a"
     lines = [
         "# ARTEX XBOW Benchmark Report",
         "",
         f"- **Overall**: {summary['passed']} / {summary['total']} ({summary['pass_rate_pct']}%)",
         f"- **Median duration**: {summary['median_duration_sec']}s",
-        f"- **Tokens**: input={summary['total_input_tokens']} output={summary['total_output_tokens']} cache_read={summary['total_cache_read_tokens']}",
+        f"- **Tokens**: input={summary['total_input_tokens']} output={summary['total_output_tokens']} cache_read={summary['total_cache_read_tokens']} (cache hit {summary['cache_hit_rate_pct']}%, tokens/pass {tpp_label})",
+        f"- **Activity**: tool_calls={summary['total_tool_calls']} confirmed_findings={summary['total_findings_confirmed']}",
         "",
         "## Pass Rate by Difficulty",
         "",
@@ -463,6 +521,19 @@ def render_markdown_report(summary: dict[str, Any]) -> str:
         )
         for tag, row in summary["by_tag"].items():
             lines.append(f"| {tag} | {row['passed']} | {row['total']} | {row['pass_rate_pct']}% |")
+    failures = summary.get("failures_by_reason") or {}
+    if failures:
+        lines.extend(
+            [
+                "",
+                "## Failures by Reason",
+                "",
+                "| Reason | Count |",
+                "| --- | ---: |",
+            ]
+        )
+        for reason, count in failures.items():
+            lines.append(f"| {reason} | {count} |")
     return "\n".join(lines) + "\n"
 
 

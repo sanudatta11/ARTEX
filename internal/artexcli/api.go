@@ -213,3 +213,10 @@ func (c *apiClient) getReport(ctx context.Context, id string) (string, error) {
 	}
 	return string(raw), nil
 }
+
+func (c *apiClient) getFindingsSARIF(ctx context.Context, id string) ([]byte, error) {
+	if !validTaskID(id) {
+		return nil, fmt.Errorf("invalid task id %q", id)
+	}
+	return c.doRaw(ctx, http.MethodGet, "/api/exploration/findings/export?format=sarif&scope=filtered&task_id="+url.QueryEscape(id), nil)
+}

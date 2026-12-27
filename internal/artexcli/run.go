@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -42,6 +43,7 @@ type runConfig struct {
 	json        bool
 	dryRun      bool
 	failOn      string
+	sarifOut    string
 	serverURL   string
 	token       string
 	username    string
@@ -75,9 +77,6 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintf(stderr, "artex run: %v\n", err)
 		return 1
-	}
-	if cfg.password != "" {
-		client.addSecret(cfg.password)
 	}
 	if client.token == "" {
 		if cfg.password == "" {
@@ -150,6 +149,20 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	if final.Status != "done" {
 		return 1
 	}
+	if cfg.sarifOut != "" {
+		raw, err := client.getFindingsSARIF(ctx, final.ID)
+		if err != nil {
+			fmt.Fprintf(stderr, "artex run: SARIF export failed: %v\n", err)
+			return 1
+		}
+		if err := writeFileAtomic(cfg.sarifOut, raw, 0o600); err != nil {
+			fmt.Fprintf(stderr, "artex run: write SARIF file failed: %v\n", err)
+			return 1
+		}
+		if !cfg.json {
+			fmt.Fprintf(stderr, "SARIF report written to %s\n", cfg.sarifOut)
+		}
+	}
 	if cfg.failOn != "" && findingsMeetSeverity(summary.Findings, cfg.failOn) {
 		fmt.Fprintf(stderr, "artex run: policy gate failed: finding meets or exceeds --fail-on %s\n", cfg.failOn)
 		return 3
@@ -173,6 +186,7 @@ func parseRunConfig(args []string, stderr io.Writer) (*runConfig, error) {
 		report        = fs.Bool("report", false, "print the Markdown report after waiting (implies --wait)")
 		jsonOut       = fs.Bool("json", false, "print JSON output")
 		failOn        = fs.String("fail-on", "", "exit 3 if any non-dismissed finding meets or exceeds severity (critical|high|medium|low; implies --wait)")
+		sarifOut      = fs.String("sarif-out", "", "write task-scoped SARIF v2.1.0 report to this file after waiting (implies --wait)")
 		dryRun        = fs.Bool("dry-run", false, "print the task creation payload without contacting the server")
 		serverURLFlag = fs.String("url", "", "ARTEX server URL (default http://127.0.0.1:8787 or ARTEX_URL)")
 		tokenFlag     = fs.String("token", "", "ARTEX bearer token (prefer ARTEX_TOKEN; a flag is visible in the process list)")
@@ -256,6 +270,7 @@ func parseRunConfig(args []string, stderr io.Writer) (*runConfig, error) {
 	if failOnValue != "" && severityThresholdRank(failOnValue) < 0 {
 		return nil, fmt.Errorf("invalid --fail-on %q (valid: critical, high, medium, low)", *failOn)
 	}
+	sarifOutValue := strings.TrimSpace(*sarifOut)
 	descriptionValue := strings.TrimSpace(*description)
 	if descriptionValue == "" {
 		descriptionValue = "ARTEX CLI run against " + targetURL
@@ -302,13 +317,14 @@ func parseRunConfig(args []string, stderr io.Writer) (*runConfig, error) {
 		name:        req.Name,
 		description: descriptionValue,
 		timeout:     *timeout,
-		wait:        *wait || *report || failOnValue != "",
+		wait:        *wait || *report || failOnValue != "" || sarifOutValue != "",
 		waitTimeout: *waitTimeout,
 		poll:        *poll,
 		report:      *report,
 		json:        *jsonOut,
 		dryRun:      *dryRun,
 		failOn:      failOnValue,
+		sarifOut:    sarifOutValue,
 		serverURL:   serverURL,
 		token:       envOr(*tokenFlag, "ARTEX_TOKEN"),
 		username:    username,
@@ -585,6 +601,40 @@ func findingsMeetSeverity(findings []findingDTO, threshold string) bool {
 		}
 	}
 	return false
+}
+
+func writeFileAtomic(dest string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(dest)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".artex-sarif-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, dest); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 func writeJSON(w io.Writer, v any) error {

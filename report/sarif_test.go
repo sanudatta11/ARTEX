@@ -70,7 +70,7 @@ func TestFindingsSARIFMappingCVSSAndSanitization(t *testing.T) {
 		},
 	}
 
-	raw, err := FindingsSARIF(fs, SARIFOptions{GeneratedAt: time.Date(2026, 12, 27, 6, 0, 0, 0, time.UTC)})
+	raw, err := FindingsSARIF(fs, SARIFOptions{ToolVersion: "0.7.3", GeneratedAt: time.Date(2026, 12, 27, 6, 0, 0, 0, time.UTC)})
 	if err != nil {
 		t.Fatalf("FindingsSARIF failed: %v", err)
 	}
@@ -86,6 +86,9 @@ func TestFindingsSARIFMappingCVSSAndSanitization(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatalf("unmarshal SARIF: %v", err)
 	}
+	if doc.Runs[0].Tool.Driver.Version != "0.7.3" {
+		t.Fatalf("tool.driver.version = %q, want 0.7.3", doc.Runs[0].Tool.Driver.Version)
+	}
 	if len(doc.Runs[0].Tool.Driver.Rules) != 2 {
 		t.Fatalf("rules count = %d, want 2", len(doc.Runs[0].Tool.Driver.Rules))
 	}
@@ -93,9 +96,16 @@ func TestFindingsSARIFMappingCVSSAndSanitization(t *testing.T) {
 		t.Fatalf("results count = %d, want 2", len(doc.Runs[0].Results))
 	}
 
+	rules := doc.Runs[0].Tool.Driver.Rules
 	first := doc.Runs[0].Results[0]
 	if first.RuleID != "ARTEX/CWE-78" || first.Level != "error" {
 		t.Fatalf("first result rule/level = %s/%s, want ARTEX/CWE-78/error", first.RuleID, first.Level)
+	}
+	if rules[first.RuleIndex].ID != first.RuleID {
+		t.Fatalf("first result ruleIndex=%d points to %q, want %q", first.RuleIndex, rules[first.RuleIndex].ID, first.RuleID)
+	}
+	if rules[first.RuleIndex].HelpURI != "https://cwe.mitre.org/data/definitions/78.html" {
+		t.Fatalf("CWE-78 helpUri = %q, want MITRE CWE URL", rules[first.RuleIndex].HelpURI)
 	}
 	if got := first.Properties["security-severity"]; got != "9.8" {
 		t.Fatalf("security-severity = %v (%T), want string \"9.8\"", got, got)
